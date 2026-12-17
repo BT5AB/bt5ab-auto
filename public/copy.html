@@ -22,21 +22,13 @@ small{font-size:12px;color:var(--muted)}ol{margin:0;padding-inline-start:23px}li
 <h1>نسخ صفقات الحساب الرئيسي</h1>
 <p class="muted">إعداد النسخ عبر ميزة التداول الاجتماعي الرسمية في Pocket Option. لا يرسل موقع BT5AB أوامر تداول ولا يسجل دخولك نيابةً عنك.</p>
 <section aria-labelledby="demoTitle">
-  <h2 id="demoTitle">اختبار نسخ الصفقات — محاكاة محلية</h2>
-  <p class="muted">اختبار نقل اتجاه وزوج ومدة صفقة الحساب الرئيسي إلى عضوين افتراضيين دون مؤشرات أو اتصال بالمنصات. لا يتم إرسال أوامر إلى حسابات المنصات التجريبية أو الحقيقية.</p>
-  <label for="demoPlatform">المنصة الافتراضية</label>
-  <select id="demoPlatform" style="width:100%;padding:10px;font:inherit;border-radius:10px;margin-bottom:12px"><option value="pocket-option">Pocket Option</option><option value="quotex">Quotex</option></select>
-  <label for="demoSymbol">الزوج</label>
-  <input id="demoSymbol" value="EUR/USD" maxlength="12" dir="ltr">
-  <label for="demoDuration">مدة الصفقة</label>
-  <select id="demoDuration" style="width:100%;padding:10px;font:inherit;border-radius:10px"><option value="60">1 MIN</option><option value="300">5 MIN</option></select>
-  <div class="actions"><button type="button" id="demoToggle" class="primary">تشغيل النسخ التجريبي</button></div>
-  <div class="actions"><button type="button" id="demoUp">صفقة رئيسية صعود</button><button type="button" id="demoDown">صفقة رئيسية هبوط</button></div>
-  <p id="demoStatus" class="result" role="status">النسخ متوقف</p>
-  <ol id="demoOrders" aria-label="الصفقات المنسوخة افتراضياً"></ol>
-  <small>الاختبار لا يحسب أرباحاً أو خسائر، ولا يثبت نجاح استراتيجية أو اتصال بمنصة. السجل محلي ويُمسح عند تحديث الصفحة.</small>
+  <h2 id="demoTitle">النسخ التلقائي — وضع الاختبار</h2>
+  <p class="muted">ينتظر حدث فتح صفقة تجريبية من مصدر خارجي مصرح به. لا يولّد إشارات من المؤشرات ولا يطلب منك الضغط على صعود أو هبوط.</p>
+  <p id="demoStatus" class="result" role="status">جارٍ التحقق من الخادم…</p>
+  <p id="demoCount">الصفقات الافتراضية المنسوخة: —</p>
+  <small>النسخ الحالي سجلات افتراضية داخل الخادم فقط. حسابات Pocket Option وQuotex لم تُربط؛ لا تُرسل أوامر لأي حساب. لا تُعرض بيانات الصفقات الخاصة.</small>
 </section>
-<script type="module" src="./demo-ui.js"></script>
+<script type="module" src="./demo-ui.js?v=2"></script>
 <section aria-labelledby="po">
  <span class="tag">نسخ رسمي داخل المنصة</span>
  <h2 id="po">Pocket Option</h2>

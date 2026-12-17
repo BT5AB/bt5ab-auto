@@ -1,26 +1,25 @@
-import { DemoCopier } from "./demo-copy.js";
-const demo = new DemoCopier();
-const $ = id => document.getElementById(id);
-let count = 0;
-$("demoToggle").onclick = () => {
-  if (demo.enabled) demo.stop(); else demo.start();
-  $("demoToggle").textContent = demo.enabled ? "إيقاف النسخ التجريبي" : "تشغيل النسخ التجريبي";
-  $("demoStatus").textContent = demo.enabled ? "النسخ التجريبي يعمل — بانتظار صفقة رئيسية افتراضية" : "النسخ متوقف";
+const status = document.getElementById("demoStatus");
+const count = document.getElementById("demoCount");
+const states = {
+  "source-not-configured": "الخادم متصل — مصدر صفقات الحساب الرئيسي غير مربوط",
+  "waiting-for-source": "الخادم متصل — بانتظار أول حدث من المصدر التجريبي",
+  "source-event-received": "استُقبل حدث من المصدر — نسخ افتراضي فقط؛ اتصال الوسيط غير متحقق"
 };
-function submit(direction) {
-  const result = demo.receive({
-    id: String(++count), mode:"simulation",
-    platform:$("demoPlatform").value, symbol:$("demoSymbol").value.trim().toUpperCase(),
-    durationSeconds:Number($("demoDuration").value), direction, openedAt:Date.now()
-  });
-  $("demoStatus").textContent = result.status === "copied" ? "تم نسخ الصفقة افتراضياً إلى عضوين" : result.status === "stopped" ? "لم تُنسخ الصفقة: النسخ متوقف" : "تحقق من الزوج والمدة";
-  for (const order of result.orders) {
-    const li = document.createElement("li");
-    const platform = order.platform === "quotex" ? "Quotex" : "Pocket Option";
-    li.textContent = [order.follower, platform, order.symbol, order.direction, (order.expiresAt-order.openedAt)/60000+" MIN"].join(" — ");
-    $("demoOrders").prepend(li);
+async function refresh() {
+  try {
+    const response = await fetch("/api/copy/status", {
+      cache:"no-store", signal:AbortSignal.timeout(8000)
+    });
+    if (!response.ok) throw Error("status");
+    const data = await response.json();
+    status.textContent = states[data.state] || "حالة المصدر غير مؤكدة";
+    count.textContent = "الصفقات الافتراضية المنسوخة: " +
+      (Number.isSafeInteger(data.simulatedCopies) ? data.simulatedCopies : "—");
+  } catch {
+    status.textContent = "تعذر فحص الخادم — لا يوجد نسخ مؤكد";
+    count.textContent = "الصفقات الافتراضية المنسوخة: —";
+  } finally {
+    setTimeout(refresh, 15000);
   }
-  while ($("demoOrders").children.length > 40) $("demoOrders").lastElementChild.remove();
 }
-$("demoUp").onclick = () => submit("CALL");
-$("demoDown").onclick = () => submit("PUT");
+refresh();

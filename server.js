@@ -1,6 +1,7 @@
 import express from "express";
 import { analyze, closedCandles, AnalysisError } from "./analysis.js";
 import dotenv from "dotenv";
+import { createAutoDemoCopy } from "./auto-demo-copy.js";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -12,7 +13,17 @@ const PORT = Number(process.env.PORT || 3000);
 const API_KEY = (process.env.TWELVE_DATA_API_KEY || "").trim();
 const apiKeyConfigured = Boolean(API_KEY && API_KEY !== "PASTE_NEW_KEY_HERE");
 
-app.use(express.json());
+app.use(express.json({limit:"16kb"}));
+const autoDemo = createAutoDemoCopy({secret: process.env.BT5AB_DEMO_SOURCE_SECRET || ""});
+app.get("/api/copy/status", (_req,res) => {
+  res.set("Cache-Control", "no-store");
+  res.json(autoDemo.status());
+});
+app.post("/api/copy/demo-events", (req,res) => {
+  const result = autoDemo.receive(req.body, req.get("X-BT5AB-Demo-Source"));
+  res.set("Cache-Control", "no-store");
+  res.status(result.code).json({status:result.status, simulatedCopies:result.orders?.length ?? 0});
+});
 app.use(express.static(path.join(__dirname, "public")));
 
 app.get("/", (_req, res) =>
