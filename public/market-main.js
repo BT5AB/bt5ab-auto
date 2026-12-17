@@ -1,5 +1,6 @@
 import {ALL_PAIRS,FOREX_PAIRS,PO_OTC_PAIRS,QX_REFERENCE_OTC} from "./pairs.js";
 import {createMarketAuto} from "./market-auto.js";
+import {mountChart,simplifyStrategies} from "./chart-sync.js";
 
 const heading=document.getElementById("copyCenter");
 const section=heading?.closest("section");
@@ -39,6 +40,15 @@ if(section) {
     const interval=document.createElement("select");interval.id="bt5abDuration";
     interval.add(new Option("1 دقيقة","1min"));interval.add(new Option("5 دقائق","5min"));
     interval.value="5min";field("مدة الصفقة الافتراضية",interval);
+    function disableDuplicates(){
+      for(const select of choices){
+        const other=new Set(choices.filter(x=>x!==select).map(x=>x.value).filter(Boolean));
+        for(const option of select.options)option.disabled=Boolean(option.value&&other.has(option.value));
+      }
+    }
+    choices.forEach(select=>select.addEventListener("change",disableDuplicates));
+    platform.addEventListener("change",disableDuplicates);
+    disableDuplicates();mountChart({platform,choices,interval});simplifyStrategies();
     const notice=document.createElement("p");notice.className="sub";notice.textContent="اختر ثلاثة أزواج مختلفة. يمكن اختيار OTC لكن لا تُولّد صفقات له قبل اتصال بيانات المنصة. قائمة Quotex مرجعية غير مكتملة. المحاكاة فقط.";
     controls.after(notice);
     const status=document.createElement("p");status.className="sub";status.setAttribute("role","status");status.textContent="اختر ثلاثة أزواج للبدء.";
@@ -97,3 +107,4 @@ if(section) {
     }
   }
 }
+
