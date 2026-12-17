@@ -36,16 +36,16 @@ export function mountChart({platform,choices,interval}) {
   let active=choices.find(s=>s.value)||null;
   function refresh(){
     if(!active?.value)active=choices.find(s=>s.value)||null;
-    const pair=active?.value||"EUR/USD";
+    const pair=active?.value||"";
     const model=chartModel(platform.value,pair,interval.value);
     link.href=model.brokerUrl;link.textContent="فتح شارت "+model.name+" التجريبي";
-    caption.textContent=model.chartUrl?pair+" · TradingView (مرجعي، ليس سعر "+model.name+")":"";
+    caption.textContent=model.chartUrl?pair+" · TradingView (مرجعي، ليس سعر "+model.name+"). يتبع اختيار BT5AB فقط، لا الموقع الخارجي.":"";
     if(model.chartUrl){
       unavailable.style.display="none";frameBox.style.display="block";
       if(frame.getAttribute("src")!==model.chartUrl)frame.src=model.chartUrl;
     }else{
       frameBox.style.display="none";frame.src="about:blank";
-      unavailable.style.display="flex";unavailable.textContent=pair+" — شارت "+model.name+" غير متصل";
+      unavailable.style.display="flex";unavailable.textContent=pair?pair+" — شارت "+model.name+" غير متصل":"اختر زوجاً من قسم النسخ لعرض الشارت";
     }
     const oldPair=document.getElementById("pair");
     if(oldPair){
@@ -70,20 +70,27 @@ export function mountChart({platform,choices,interval}) {
 
 export function simplifyStrategies(){
   const section=document.getElementById("threshold")?.closest("section");
-  if(!section)return;
+  if(!section)return {selected:()=>[],setDisabled:()=>{}};
   for(const node of [...section.children]){
     if(!node.matches("h3,.checks"))node.style.display="none";
   }
-  // Existing checkboxes are retained as display labels, not advertised as
-  // auto-engine switches; the current automatic strategy uses three indicators.
-  const actual=new Set(["RSI","MACD","EMA 20/50"]);
   const checks=section.querySelector(".checks");
-  for(const label of checks?.querySelectorAll("label")||[]){
-    const input=label.querySelector("input");
-    const name=label.textContent.trim();
-    if(input){input.checked=actual.has(name);input.disabled=true;input.style.display="none";}
-    if(!actual.has(name)){label.style.opacity=".55";label.title="غير مستخدم في المحرك التلقائي الحالي";}
+  const labels=[...checks.querySelectorAll("label")];
+  const defaults=["RSI","MACD","EMA 20/50"];
+  let initial=defaults;
+  try {const saved=JSON.parse(localStorage.getItem("bt5ab-strategies-v1"));if(Array.isArray(saved))initial=saved;} catch {}
+  const selected=()=>labels.filter(l=>l.querySelector("input").checked).map(l=>l.textContent.trim());
+  function sync(){
+    const names=selected();
+    const counter=document.getElementById("strategyCount");
+    if(counter){counter.textContent=String(names.length).padStart(2,"0");const em=counter.parentElement?.querySelector("em");if(em)em.textContent="المؤشرات المختارة";}
+    try{localStorage.setItem("bt5ab-strategies-v1",JSON.stringify(names));}catch{}
   }
-  const counter=document.getElementById("strategyCount");
-  if(counter){counter.textContent="03";const em=counter.parentElement?.querySelector("em");if(em)em.textContent="المؤشرات الحالية";}
+  for(const label of labels){
+    const input=label.querySelector("input");
+    input.checked=initial.includes(label.textContent.trim());input.disabled=false;
+    input.style.display="";input.removeAttribute("onchange");input.addEventListener("change",sync);
+  }
+  sync();
+  return {selected,setDisabled(disabled){for(const label of labels)label.querySelector("input").disabled=disabled;}};
 }

@@ -87,7 +87,21 @@ export function analyze(candles) {
     score >= 40 ? "CALL" :
     score <= -40 ? "PUT" : "WAIT";
 
+  // Experimental per-indicator observations used by the paper-only selector.
+  const window = close.slice(-20);
+  const mean = window.reduce((a,b)=>a+b,0)/window.length;
+  const std = Math.sqrt(window.reduce((a,b)=>a+(b-mean)**2,0)/window.length);
+  const c = candles[last], prev = candles[last-1];
+  const votes = {
+    "RSI": r > 50 && r < 70 ? 1 : r < 50 && r > 30 ? -1 : 0,
+    "MACD": Math.sign(macd[last]-signal[last]),
+    "EMA 20/50": e20[last]>e50[last] && c.close>e20[last] ? 1 : e20[last]<e50[last] && c.close<e20[last] ? -1 : 0,
+    "Bollinger": std>0 && c.close>mean+2*std ? 1 : std>0 && c.close<mean-2*std ? -1 : 0,
+    "Price Action": c.close>prev.high ? 1 : c.close<prev.low ? -1 : 0
+  };
+
   return {
+    votes,
     direction,
     score,
     indicators: {
@@ -102,4 +116,5 @@ export function analyze(candles) {
     note: "Experimental analysis only. No trades are executed."
   };
 }
+
 

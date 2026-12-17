@@ -20,7 +20,10 @@ if(section) {
     const platform=document.createElement("select");platform.id="bt5abPlatform";
     platform.add(new Option("Pocket Option","Pocket Option"));platform.add(new Option("Quotex","Quotex"));
     field("منصة العضو — المحاكاة",platform);
-    function availablePairs(){return [...FOREX_PAIRS,...(platform.value==="Pocket Option"?PO_OTC_PAIRS:QX_REFERENCE_OTC)]}
+    const market=document.createElement("select");market.id="bt5abMarket";
+    market.add(new Option("OTC","otc"));market.add(new Option("Forex","forex"));
+    field("نوع الأزواج",market);
+    function availablePairs(){return market.value==="forex"?FOREX_PAIRS:(platform.value==="Pocket Option"?PO_OTC_PAIRS:QX_REFERENCE_OTC)}
     function fill(select){
       const old=select.value;
       select.replaceChildren(new Option("اختر زوجاً",""));
@@ -30,13 +33,14 @@ if(section) {
         const option=new Option(pair,pair);
         if(FOREX_PAIRS.includes(pair))fx.append(option);else otc.append(option);
       }
-      select.append(fx,otc);if(availablePairs().includes(old))select.value=old;
+      select.append(market.value==="otc"?otc:fx);if(availablePairs().includes(old))select.value=old;
     }
     for(let i=0;i<3;i++){
       const select=document.createElement("select");select.id="bt5abPair"+i;
       fill(select);choices.push(select);field("الزوج "+(i+1),select);
     }
     platform.addEventListener("change",()=>choices.forEach(fill));
+    market.addEventListener("change",()=>choices.forEach(fill));
     const interval=document.createElement("select");interval.id="bt5abDuration";
     interval.add(new Option("1 دقيقة","1min"));interval.add(new Option("5 دقائق","5min"));
     interval.value="5min";field("مدة الصفقة الافتراضية",interval);
@@ -48,8 +52,11 @@ if(section) {
     }
     choices.forEach(select=>select.addEventListener("change",disableDuplicates));
     platform.addEventListener("change",disableDuplicates);
-    disableDuplicates();mountChart({platform,choices,interval});simplifyStrategies();
-    const notice=document.createElement("p");notice.className="sub";notice.textContent="اختر ثلاثة أزواج مختلفة. يمكن اختيار OTC لكن لا تُولّد صفقات له قبل اتصال بيانات المنصة. قائمة Quotex مرجعية غير مكتملة. المحاكاة فقط.";
+    market.addEventListener("change",disableDuplicates);
+    disableDuplicates();const refreshChart=mountChart({platform,choices,interval});
+    market.addEventListener("change",refreshChart);
+    const strategies=simplifyStrategies();
+    const notice=document.createElement("p");notice.className="sub";notice.textContent="OTC محدّد أولاً؛ يمكنك اختيار Forex أيضاً. قائمة OTC في Quotex مرجعية غير مكتملة. لا تحليل أو محاكاة لـ OTC قبل اتصال بيانات الوسيط.";
     controls.after(notice);
     const status=document.createElement("p");status.className="sub";status.setAttribute("role","status");status.textContent="اختر ثلاثة أزواج للبدء.";
     const results=document.createElement("div");const log=document.createElement("div");
@@ -58,10 +65,10 @@ if(section) {
     if(source){source.querySelector("strong").textContent="BT5AB — مصدر الإشارات";source.querySelector("small").textContent="تحليل بيانات Forex العامة";}
     stop.disabled=true;
     let generation=0,running=false,timer,controller;
-    const fields=[platform,...choices,interval];
+    const fields=[platform,market,...choices,interval];
     function stopScan(){
       running=false;generation++;clearTimeout(timer);controller?.abort();
-      fields.forEach(x=>x.disabled=false);start.disabled=false;stop.disabled=true;
+      fields.forEach(x=>x.disabled=false);strategies.setDisabled(false);start.disabled=false;stop.disabled=true;
       status.textContent="النسخ الافتراضي متوقف.";
     }
     start.onclick=()=>{
@@ -70,12 +77,13 @@ if(section) {
         status.textContent="اختر ثلاثة أزواج مختلفة قبل التشغيل.";return;
       }
       if(running)return;
-      running=true;generation++;fields.forEach(x=>x.disabled=true);start.disabled=true;stop.disabled=false;
-      scan(generation,selected,interval.value,platform.value);
+      const enabled=strategies.selected();if(!enabled.length){status.textContent="اختر مؤشراً واحداً على الأقل.";return;}
+      running=true;generation++;fields.forEach(x=>x.disabled=true);strategies.setDisabled(true);start.disabled=true;stop.disabled=false;
+      scan(generation,selected,interval.value,platform.value,enabled);
     };
     stop.onclick=stopScan;
     start.textContent="تشغيل النسخ الافتراضي التلقائي";
-    async function scan(v,selected,frame,selectedPlatform){
+    async function scan(v,selected,frame,selectedPlatform,enabled){
       if(!running||v!==generation)return;
       status.textContent="جارٍ تحليل الأزواج الثلاثة…";
       controller=new AbortController();const timeout=setTimeout(()=>controller.abort(),25000);
@@ -87,7 +95,7 @@ if(section) {
         results.replaceChildren();
         let count=0;
         for(const item of data.results){
-          const result=item.error?{status:item.error}:engine.evaluate(item.data,item.symbol,frame);
+          const result=item.error?{status:item.error}:engine.evaluate(item.data,item.symbol,frame,enabled);
           const row=document.createElement("div");row.className="log";
           const labels={"otc-unavailable":"بانتظار اتصال بيانات OTC","market-data-unavailable":"بيانات غير متاحة",limit:"حد طلبات البيانات",waiting:"انتظار إشارة",duplicate:"الشمعة مفحوصة سابقاً","paper-copy":"إشارة افتراضية من التحليل"};
           row.textContent=item.symbol+" — "+(labels[result.status]||"غير متحقق");results.append(row);
@@ -103,7 +111,7 @@ if(section) {
         while(log.children.length>60)log.lastElementChild.remove();
         status.textContent=count?"تم إنشاء "+count+" سجلات افتراضية":"بانتظار إشارة جديدة — لا تنفيذ على المنصة";
       }catch{if(running&&v===generation)status.textContent="تعذر جلب البيانات؛ لا توجد صفقات جديدة."}
-      finally{clearTimeout(timeout);if(running&&v===generation)timer=setTimeout(()=>scan(v,selected,frame,selectedPlatform),frame==="1min"?60000:300000);}
+      finally{clearTimeout(timeout);if(running&&v===generation)timer=setTimeout(()=>scan(v,selected,frame,selectedPlatform,enabled),frame==="1min"?60000:300000);}
     }
   }
 }
