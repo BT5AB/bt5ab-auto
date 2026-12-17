@@ -1,7 +1,7 @@
 import express from "express";
 import { analyze, closedCandles, AnalysisError } from "./analysis.js";
 import dotenv from "dotenv";
-import { PAIRS } from "./public/market-auto.js";
+import { ALL_PAIRS } from "./public/pairs.js";
 import { createScanBudget } from "./scan-budget.js";
 import { createAutoDemoCopy } from "./auto-demo-copy.js";
 import path from "node:path";
@@ -32,7 +32,7 @@ const originalIndex = path.join(__dirname,"public","index.html");
 app.get(["/","/index.html"], (_req,res) => {
   const html = readFileSync(originalIndex,"utf8");
   res.set("Cache-Control","no-store");
-  res.type("html").send(html.replace("</body>","<script type=\"module\" src=\"/market-main.js?v=1\"></script></body>"));
+  res.type("html").send(html.replace("</body>","<script type=\"module\" src=\"/market-main.js?v=2\"></script></body>"));
 });
 app.use(express.static(path.join(__dirname, "public")));
 
@@ -147,11 +147,12 @@ const scanBudget = createScanBudget();
 app.get("/api/auto-scan", async (req,res) => {
   const symbols = [...new Set(String(req.query.symbols||"").split(","))];
   const interval = String(req.query.interval||"5min");
-  if(symbols.length!==3 || symbols.some(s=>!PAIRS.includes(s)) || !["1min","5min"].includes(interval)) {
+  if(symbols.length!==3 || symbols.some(s=>!ALL_PAIRS.includes(s)) || !["1min","5min"].includes(interval)) {
     return res.status(400).json({error:"Unsupported pairs or interval."});
   }
   res.set("Cache-Control","no-store");
   const results = await Promise.all(symbols.map(async symbol=>{
+    if(symbol.endsWith(" OTC")) return {symbol,error:"otc-unavailable"};
     try {
       const data = await scanBudget(symbol+":"+interval,()=>analyzeSymbol(symbol,interval));
       return {symbol,data};

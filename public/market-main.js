@@ -1,4 +1,4 @@
-import {ALL_PAIRS,FOREX_PAIRS} from "./pairs.js";
+import {ALL_PAIRS,FOREX_PAIRS,PO_OTC_PAIRS,QX_REFERENCE_OTC} from "./pairs.js";
 import {createMarketAuto} from "./market-auto.js";
 
 const heading=document.getElementById("copyCenter");
@@ -16,22 +16,30 @@ if(section) {
       const label=document.createElement("label");label.textContent=labelText;label.htmlFor=input.id;
       field.append(label,input);controls.append(field);
     }
+    const platform=document.createElement("select");platform.id="bt5abPlatform";
+    platform.add(new Option("Pocket Option","Pocket Option"));platform.add(new Option("Quotex","Quotex"));
+    field("منصة العضو — المحاكاة",platform);
+    function availablePairs(){return [...FOREX_PAIRS,...(platform.value==="Pocket Option"?PO_OTC_PAIRS:QX_REFERENCE_OTC)]}
+    function fill(select){
+      const old=select.value;
+      select.replaceChildren(new Option("اختر زوجاً",""));
+      const fx=document.createElement("optgroup");fx.label="Forex";
+      const otc=document.createElement("optgroup");otc.label=platform.value==="Pocket Option"?"OTC — بيانات غير متصلة":"OTC — قائمة مرجعية غير مكتملة";
+      for(const pair of availablePairs()){
+        const option=new Option(pair,pair);
+        if(FOREX_PAIRS.includes(pair))fx.append(option);else otc.append(option);
+      }
+      select.append(fx,otc);if(availablePairs().includes(old))select.value=old;
+    }
     for(let i=0;i<3;i++){
       const select=document.createElement("select");select.id="bt5abPair"+i;
-      select.add(new Option("اختر زوجاً",""));
-      const fx=document.createElement("optgroup");fx.label="Forex";
-      const otc=document.createElement("optgroup");otc.label="OTC — غير متصل حالياً";
-      for(const pair of ALL_PAIRS){
-        const option=new Option(pair,pair);
-        if(FOREX_PAIRS.includes(pair))fx.append(option);
-        else {option.disabled=true;otc.append(option)}
-      }
-      select.append(fx,otc);choices.push(select);field("الزوج "+(i+1),select);
+      fill(select);choices.push(select);field("الزوج "+(i+1),select);
     }
+    platform.addEventListener("change",()=>choices.forEach(fill));
     const interval=document.createElement("select");interval.id="bt5abDuration";
     interval.add(new Option("1 دقيقة","1min"));interval.add(new Option("5 دقائق","5min"));
     interval.value="5min";field("مدة الصفقة الافتراضية",interval);
-    const notice=document.createElement("p");notice.className="sub";notice.textContent="اختر ثلاثة أزواج مختلفة؛ تظهر جميع أزواج موقعك. OTC متوقف حتى يصل مصدره الفعلي. المحاكاة في هذه الصفحة فقط.";
+    const notice=document.createElement("p");notice.className="sub";notice.textContent="اختر ثلاثة أزواج مختلفة. يمكن اختيار OTC لكن لا تُولّد صفقات له قبل اتصال بيانات المنصة. قائمة Quotex مرجعية غير مكتملة. المحاكاة فقط.";
     controls.after(notice);
     const status=document.createElement("p");status.className="sub";status.setAttribute("role","status");status.textContent="اختر ثلاثة أزواج للبدء.";
     const results=document.createElement("div");const log=document.createElement("div");
@@ -40,7 +48,7 @@ if(section) {
     if(source){source.querySelector("strong").textContent="BT5AB — مصدر الإشارات";source.querySelector("small").textContent="تحليل بيانات Forex العامة";}
     stop.disabled=true;
     let generation=0,running=false,timer,controller;
-    const fields=[...choices,interval];
+    const fields=[platform,...choices,interval];
     function stopScan(){
       running=false;generation++;clearTimeout(timer);controller?.abort();
       fields.forEach(x=>x.disabled=false);start.disabled=false;stop.disabled=true;
@@ -48,16 +56,16 @@ if(section) {
     }
     start.onclick=()=>{
       const selected=choices.map(x=>x.value);
-      if(selected.some(s=>!FOREX_PAIRS.includes(s))||new Set(selected).size!==3){
-        status.textContent="اختر ثلاثة أزواج Forex مختلفة قبل التشغيل.";return;
+      if(selected.some(s=>!availablePairs().includes(s))||new Set(selected).size!==3){
+        status.textContent="اختر ثلاثة أزواج مختلفة قبل التشغيل.";return;
       }
       if(running)return;
       running=true;generation++;fields.forEach(x=>x.disabled=true);start.disabled=true;stop.disabled=false;
-      scan(generation,selected,interval.value);
+      scan(generation,selected,interval.value,platform.value);
     };
     stop.onclick=stopScan;
     start.textContent="تشغيل النسخ الافتراضي التلقائي";
-    async function scan(v,selected,frame){
+    async function scan(v,selected,frame,selectedPlatform){
       if(!running||v!==generation)return;
       status.textContent="جارٍ تحليل الأزواج الثلاثة…";
       controller=new AbortController();const timeout=setTimeout(()=>controller.abort(),25000);
@@ -71,9 +79,9 @@ if(section) {
         for(const item of data.results){
           const result=item.error?{status:item.error}:engine.evaluate(item.data,item.symbol,frame);
           const row=document.createElement("div");row.className="log";
-          const labels={"market-data-unavailable":"بيانات غير متاحة",limit:"حد طلبات البيانات",waiting:"انتظار إشارة",duplicate:"الشمعة مفحوصة سابقاً","paper-copy":"إشارة افتراضية من التحليل"};
+          const labels={"otc-unavailable":"بانتظار اتصال بيانات OTC","market-data-unavailable":"بيانات غير متاحة",limit:"حد طلبات البيانات",waiting:"انتظار إشارة",duplicate:"الشمعة مفحوصة سابقاً","paper-copy":"إشارة افتراضية من التحليل"};
           row.textContent=item.symbol+" — "+(labels[result.status]||"غير متحقق");results.append(row);
-          for(const order of result.orders||[]){
+          for(const order of (result.orders||[]).filter(o=>o.platform===selectedPlatform)){
             const entry=document.createElement("div");entry.className="signal";
             const label=document.createElement("div");const title=document.createElement("b");title.textContent=order.symbol;
             const detail=document.createElement("div");detail.className="sub";detail.textContent=order.platform+" · "+order.durationSeconds/60+" دقيقة · محاكاة فقط";
@@ -85,7 +93,7 @@ if(section) {
         while(log.children.length>60)log.lastElementChild.remove();
         status.textContent=count?"تم إنشاء "+count+" سجلات افتراضية":"بانتظار إشارة جديدة — لا تنفيذ على المنصة";
       }catch{if(running&&v===generation)status.textContent="تعذر جلب البيانات؛ لا توجد صفقات جديدة."}
-      finally{clearTimeout(timeout);if(running&&v===generation)timer=setTimeout(()=>scan(v,selected,frame),frame==="1min"?60000:300000);}
+      finally{clearTimeout(timeout);if(running&&v===generation)timer=setTimeout(()=>scan(v,selected,frame,selectedPlatform),frame==="1min"?60000:300000);}
     }
   }
 }
