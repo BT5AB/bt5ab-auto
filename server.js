@@ -32,7 +32,7 @@ const originalIndex = path.join(__dirname,"public","index.html");
 app.get(["/","/index.html"], (_req,res) => {
   const html = readFileSync(originalIndex,"utf8");
   res.set("Cache-Control","no-store");
-  res.type("html").send(html.replace("</body>","<script type=\"module\" src=\"/market-main.js?v=4\"></script></body>"));
+  res.type("html").send(html.replace("</body>","<script type=\"module\" src=\"/market-main.js?v=5\"></script></body>"));
 });
 app.use(express.static(path.join(__dirname, "public")));
 

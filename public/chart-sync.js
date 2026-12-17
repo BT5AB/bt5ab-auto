@@ -75,16 +75,19 @@ export function simplifyStrategies(){
     if(!node.matches("h3,.checks"))node.style.display="none";
   }
   const checks=section.querySelector(".checks");
+  const legacyLabel=document.createElement("label");legacyLabel.className="check";
+  const legacyInput=document.createElement("input");legacyInput.type="checkbox";
+  legacyLabel.append(legacyInput,"BT5AB القديم");checks.append(legacyLabel);
   const labels=[...checks.querySelectorAll("label")];
-  const defaults=["RSI","MACD","EMA 20/50"];
+  const defaults=["BT5AB القديم"];
   let initial=defaults;
-  try {const saved=JSON.parse(localStorage.getItem("bt5ab-strategies-v1"));if(Array.isArray(saved))initial=saved;} catch {}
+  try {const saved=JSON.parse(localStorage.getItem("bt5ab-strategies-v2"));if(Array.isArray(saved))initial=saved;} catch {}
   const selected=()=>labels.filter(l=>l.querySelector("input").checked).map(l=>l.textContent.trim());
   function sync(){
     const names=selected();
     const counter=document.getElementById("strategyCount");
     if(counter){counter.textContent=String(names.length).padStart(2,"0");const em=counter.parentElement?.querySelector("em");if(em)em.textContent="المؤشرات المختارة";}
-    try{localStorage.setItem("bt5ab-strategies-v1",JSON.stringify(names));}catch{}
+    try{localStorage.setItem("bt5ab-strategies-v2",JSON.stringify(names));}catch{}
   }
   for(const label of labels){
     const input=label.querySelector("input");

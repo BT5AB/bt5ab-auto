@@ -1,3 +1,4 @@
+import { legacyAnalysis } from "./legacy-strategy.js";
 export class AnalysisError extends Error {}
 const intervals = {"1min":60000,"5min":300000,"15min":900000};
 export function closedCandles(values, interval, now = Date.now()) {
@@ -92,16 +93,19 @@ export function analyze(candles) {
   const mean = window.reduce((a,b)=>a+b,0)/window.length;
   const std = Math.sqrt(window.reduce((a,b)=>a+(b-mean)**2,0)/window.length);
   const c = candles[last], prev = candles[last-1];
+  const legacy = legacyAnalysis(candles);
   const votes = {
     "RSI": r > 50 && r < 70 ? 1 : r < 50 && r > 30 ? -1 : 0,
     "MACD": Math.sign(macd[last]-signal[last]),
     "EMA 20/50": e20[last]>e50[last] && c.close>e20[last] ? 1 : e20[last]<e50[last] && c.close<e20[last] ? -1 : 0,
     "Bollinger": std>0 && c.close>mean+2*std ? 1 : std>0 && c.close<mean-2*std ? -1 : 0,
-    "Price Action": c.close>prev.high ? 1 : c.close<prev.low ? -1 : 0
+    "Price Action": c.close>prev.high ? 1 : c.close<prev.low ? -1 : 0,
+    "BT5AB القديم": legacy.vote
   };
 
   return {
     votes,
+    legacy,
     direction,
     score,
     indicators: {
