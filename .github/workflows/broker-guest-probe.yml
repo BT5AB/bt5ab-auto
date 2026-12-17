@@ -1,0 +1,28 @@
+name: Broker guest connection diagnostics
+on:
+  push:
+    branches:
+      - bt5ab-demo-copy
+    paths:
+      - '.github/workflows/broker-guest-probe.yml'
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@8f4b7f84864484a7bf31766abe9204da3cbe65b3
+        with:
+          persist-credentials: false
+      - name: Check Quotex public website (no authentication)
+        run: |
+          curl --max-time 15 --silent --show-error --output /dev/null --write-out 'Quotex HTTP status: %{http_code}\n' https://quotex.com/ || true
+      - name: Test local copy guard
+        run: python3 -m unittest discover -s tools -p 'test_*.py'
+      - name: Install isolated guest probe
+        run: |
+          python3 -m venv .guest-probe
+          .guest-probe/bin/pip install --disable-pip-version-check -r tools/requirements-guest-demo.txt
+      - name: Connect to Pocket Option guest demo (read only)
+        run: timeout 25s .guest-probe/bin/python tools/pocket_guest_demo.py
