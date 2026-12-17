@@ -1,4 +1,5 @@
 import express from "express";
+import { analyze, closedCandles, AnalysisError } from "./analysis.js";
 import dotenv from "dotenv";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -22,7 +23,9 @@ app.get("/api/health", (_req, res) =>
   res.json({
     app: "BT5AB AUTO COPY",
     server: "online",
-    apiKeyConfigured
+    apiKeyConfigured,
+    copyMode: "local-simulation-only",
+    brokerConnection: false
   })
 );
 
@@ -50,6 +53,7 @@ async function getCandles(symbol = "EUR/USD", interval = "1min", outputsize = 25
   url.searchParams.set("interval", interval);
   url.searchParams.set("outputsize", String(outputsize));
   url.searchParams.set("format", "JSON");
+  url.searchParams.set("timezone", "UTC");
 
   const response = await fetch(url, {
     headers: { Authorization: `apikey ${API_KEY}` },
@@ -85,94 +89,6 @@ async function getCandles(symbol = "EUR/USD", interval = "1min", outputsize = 25
   return values;
 }
 
-function ema(values, period) {
-  const k = 2 / (period + 1);
-  let result = values[0];
-  const output = [result];
-
-  for (let i = 1; i < values.length; i++) {
-    result = values[i] * k + result * (1 - k);
-    output.push(result);
-  }
-  return output;
-}
-
-function rsi(values, period = 14) {
-  if (values.length <= period) return null;
-  let gains = 0, losses = 0;
-
-  for (let i = 1; i <= period; i++) {
-    const change = values[i] - values[i - 1];
-    if (change > 0) gains += change;
-    else losses -= change;
-  }
-
-  let avgGain = gains / period;
-  let avgLoss = losses / period;
-
-  for (let i = period + 1; i < values.length; i++) {
-    const change = values[i] - values[i - 1];
-    avgGain = (avgGain * (period - 1) + Math.max(change, 0)) / period;
-    avgLoss = (avgLoss * (period - 1) + Math.max(-change, 0)) / period;
-  }
-
-  if (avgLoss === 0) return avgGain === 0 ? 50 : 100;
-  return 100 - 100 / (1 + avgGain / avgLoss);
-}
-
-function analyze(candles) {
-  const close = candles.map(c => c.close);
-  if (close.length < 60) throw new RequestError(422, "Not enough candles.");
-
-  const e20 = ema(close, 20);
-  const e50 = ema(close, 50);
-  const e12 = ema(close, 12);
-  const e26 = ema(close, 26);
-  const macd = e12.map((v, i) => v - e26[i]);
-  const signal = ema(macd, 9);
-  const last = close.length - 1;
-  const r = rsi(close);
-
-  let score = 0;
-  const reasons = [];
-
-  if (e20[last] > e50[last]) {
-    score += 25;
-    reasons.push("EMA trend bullish");
-  } else {
-    score -= 25;
-    reasons.push("EMA trend bearish");
-  }
-
-  if (close[last] > e20[last]) score += 15;
-  else score -= 15;
-
-  if (macd[last] > signal[last]) score += 20;
-  else score -= 20;
-
-  if (r >= 50 && r < 70) score += 20;
-  else if (r < 50 && r > 30) score -= 20;
-
-  const direction =
-    score >= 40 ? "CALL" :
-    score <= -40 ? "PUT" : "WAIT";
-
-  return {
-    direction,
-    score,
-    indicators: {
-      EMA20: e20[last],
-      EMA50: e50[last],
-      RSI14: r,
-      MACD: macd[last],
-      MACDSignal: signal[last]
-    },
-    reasons,
-    candleCount: candles.length,
-    note: "Experimental analysis only. No trades are executed."
-  };
-}
-
 app.get("/api/candles", async (req, res) => {
   try {
     const symbol = String(req.query.symbol || "EUR/USD").toUpperCase();
@@ -180,10 +96,10 @@ app.get("/api/candles", async (req, res) => {
     const outputsize = Number(req.query.outputsize ?? 250);
     const values = await getCandles(symbol, interval, outputsize);
     res.set("Cache-Control", "no-store");
-    res.json({ source: "Twelve Data", symbol, interval, values });
+    res.json({ source: "Twelve Data", symbol, interval, timezone: "UTC", values });
   } catch (error) {
-    res.status(error instanceof RequestError ? error.status : 502).json({
-      error: error instanceof RequestError ? error.message : "Could not retrieve market data."
+    res.status(error instanceof AnalysisError ? 422 : error instanceof RequestError ? error.status : 502).json({
+      error: error instanceof AnalysisError || error instanceof RequestError ? error.message : "Could not retrieve market data."
     });
   }
 });
@@ -192,18 +108,25 @@ app.get("/api/analyze", async (req, res) => {
   try {
     const symbol = String(req.query.symbol || "EUR/USD").toUpperCase();
     const interval = String(req.query.interval || "1min");
-    const candles = (await getCandles(symbol, interval, 200)).reverse();
+    const candles = closedCandles(await getCandles(symbol, interval, 200), interval);
+    const analysis = analyze(candles);
+    const intervalMs = Number.parseInt(interval, 10) * 60000;
+    const age = Date.now() - (Date.parse(candles.at(-1).datetime.replace(" ", "T") + "Z") + intervalMs);
+    const stale = age > 2 * intervalMs;
+    if (stale) { analysis.direction = "WAIT"; analysis.reasons.push("Market data is stale"); }
     res.set("Cache-Control", "no-store");
     res.json({
       source: "Twelve Data",
       symbol,
       interval,
       lastCandle: candles.at(-1),
-      analysis: analyze(candles)
+      analysis,
+      timezone: "UTC",
+      stale
     });
   } catch (error) {
-    res.status(error instanceof RequestError ? error.status : 502).json({
-      error: error instanceof RequestError ? error.message : "Could not retrieve market data."
+    res.status(error instanceof AnalysisError ? 422 : error instanceof RequestError ? error.status : 502).json({
+      error: error instanceof AnalysisError || error instanceof RequestError ? error.message : "Could not retrieve market data."
     });
   }
 });
@@ -215,3 +138,4 @@ app.use((req, res) =>
 app.listen(PORT, "0.0.0.0", () =>
   console.log(`BT5AB server listening on port ${PORT}`)
 );
+
