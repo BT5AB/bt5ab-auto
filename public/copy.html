@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>BT5AB | النسخ الرسمي</title>
+<style>
+:root{color-scheme:dark;--bg:#080b10;--panel:#131b25;--gold:#f2d88e;--line:#293747;--muted:#a9b5c4;--green:#55e6a5}
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at 100% 0,#293322,transparent 45%),var(--bg);font:15px/1.8 Tahoma,Arial,sans-serif;color:#f4f5f6}
+main{max-width:740px;margin:auto;padding:24px 16px 48px}header{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:24px}header strong{font-size:22px;color:var(--gold);letter-spacing:2px}a{color:var(--gold)}header a{font-size:13px;text-decoration:none}
+h1{font-size:clamp(23px,5vw,32px);line-height:1.4;margin:0 0 9px}h2{font-size:19px;margin:0 0 10px}p{margin:0 0 14px}.muted{color:var(--muted)}
+section{background:linear-gradient(140deg,#19232e,#10161e);padding:19px;border:1px solid var(--line);border-radius:17px;margin:14px 0}.tag{display:inline-block;color:var(--green);border:1px solid #315b4b;border-radius:99px;background:#10251e;padding:3px 10px;font-size:12px;margin-bottom:12px}
+label{display:block;margin-bottom:6px}input{display:block;width:100%;min-height:48px;background:#0b1118;border:1px solid #435368;border-radius:10px;padding:12px;color:#fff;font:inherit;text-align:center;font-size:20px}input:focus{outline:2px solid var(--gold);outline-offset:2px}
+.actions{display:flex;flex-wrap:wrap;gap:9px;margin-top:13px}button,.btn{display:inline-flex;justify-content:center;align-items:center;border-radius:10px;padding:12px 15px;min-height:45px;font:inherit;font-weight:bold;text-decoration:none;cursor:pointer;border:1px solid #3b4a5e;background:#202c3a;color:#fff}.primary{background:linear-gradient(135deg,#f2d88e,#c09340);color:#111;border:0}.actions>*{flex:1 1 160px}button:disabled{opacity:.45;cursor:not-allowed}button:focus-visible,a:focus-visible{outline:2px solid var(--gold);outline-offset:3px}
+small{font-size:12px;color:var(--muted)}ol{margin:0;padding-inline-start:23px}li{margin:10px 0}.help{border-top:1px solid var(--line);margin-top:13px;padding-top:12px}.notice{border-color:#6b5430}.notice h2{color:var(--gold)}.result{color:var(--green);margin-top:10px;min-height:25px;font-size:13px}.sharebox{margin-top:14px}#sharedUrl{font-size:13px;text-align:left}.hidden,[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<main>
+<header><strong>BT5AB</strong><a href="/">العودة إلى الموقع</a></header>
+<h1>نسخ صفقات الحساب الرئيسي</h1>
+<p class="muted">إعداد النسخ عبر ميزة التداول الاجتماعي الرسمية في Pocket Option. لا يرسل موقع BT5AB أوامر تداول ولا يسجل دخولك نيابةً عنك.</p>
+<section aria-labelledby="po">
+ <span class="tag">نسخ رسمي داخل المنصة</span>
+ <h2 id="po">Pocket Option</h2>
+ <label for="trader">ID المتداول الرئيسي العام</label>
+ <input id="trader" type="text" inputmode="numeric" autocomplete="off" maxlength="24" pattern="[0-9]+" placeholder="أدخل رقم المتداول فقط" dir="ltr" aria-describedby="idHelp">
+ <small id="idHelp">هذا الرقم مخصص للبحث عن المتداول، وليس كلمة المرور أو رمز الدخول.</small>
+ <div class="actions">
+  <button type="button" id="copyID" disabled>نسخ ID</button>
+  <button type="button" id="generate" disabled>إنشاء رابط للفريق</button>
+ </div>
+ <div class="sharebox" id="sharebox" hidden>
+  <label for="sharedUrl">رابط المشاركة مع الأعضاء</label>
+  <input id="sharedUrl" type="text" readonly dir="ltr">
+  <div class="actions"><button type="button" id="copyLink">نسخ الرابط</button></div>
+  <small>لا تشارك الرابط إلا مع من تسمح له بمعرفة رقم المتداول. الرقم يظهر في الرابط وليس مخفياً.</small>
+ </div>
+ <p id="status" class="result" role="status" aria-live="polite"></p>
+ <div class="actions">
+  <a class="btn primary" href="https://pocketoption.com/en/login/" target="_blank" rel="noopener noreferrer">فتح Pocket Option الرسمي</a>
+ </div>
+ <div class="help">
+  <h2>تفعيل النسخ من حساب العضو</h2>
+  <ol><li>سجّل الدخول إلى حسابك على موقع Pocket Option الرسمي.</li><li>افتح التداول الاجتماعي (Social Trading) ثم البحث بواسطة ID.</li><li>ألصق رقم المتداول، وتحقق من أن الحساب الظاهر هو الحساب المقصود.</li><li>راجع حدود مبلغ النسخ وإيقاف النسخ والرصيد بنفسك قبل اختيار Copy وتأكيده في المنصة.</li></ol>
+  <p class="muted">على صاحب الحساب الرئيسي التأكد من أن ملفه الشخصي غير مخفي. لا يستطيع هذا الموقع التأكد من هوية المتداول أو حالة النسخ داخل المنصة.</p>
+  <a href="https://pocketoption.com/blog/en/knowledge-base/trading/how-to-copy-people-on-pocket-option/" target="_blank" rel="noopener noreferrer">شرح النسخ الرسمي من Pocket Option</a>
+ </div>
+</section>
+<section class="notice" aria-labelledby="qx">
+ <h2 id="qx">Quotex</h2>
+ <p>النسخ البرمجي للصفقات غير متصل؛ قواعد Quotex تمنع برامج التداول الآلي الخارجية. لن يطلب الموقع بيانات دخولك أو ينفذ أوامر مالية عبر تكامل غير معتمد.</p>
+ <a href="https://blog.quotex.com/qx-academy/quotex-platform-guide/" target="_blank" rel="noopener noreferrer">قواعد المنصة الرسمية</a>
+</section>
+<p class="muted">تنبيه: النسخ قد يكرر الخسائر كما يكرر الصفقات الرابحة. لا توجد نتائج مضمونة. التفعيل وإيقاف النسخ يتمان بقرار صاحب الحساب داخل المنصة.</p>
+</main>
+<script>
+"use strict";
+const trader=document.getElementById("trader");
+const copyID=document.getElementById("copyID");
+const generate=document.getElementById("generate");
+const copyLink=document.getElementById("copyLink");
+const sharebox=document.getElementById("sharebox");
+const sharedUrl=document.getElementById("sharedUrl");
+const status=document.getElementById("status");
+const normalize=s=>s.trim().replace(/[٠-٩]/g,c=>String(c.charCodeAt(0)-0x660)).replace(/[۰-۹]/g,c=>String(c.charCodeAt(0)-0x6f0));
+const valid=s=>/^[0-9]{1,24}$/.test(s);
+function refresh(){
+ const id=normalize(trader.value);
+ trader.value=id;
+ const ok=valid(id);
+ copyID.disabled=generate.disabled=!ok;
+ sharebox.hidden=true;
+ status.textContent=id&&!ok?"استخدم رقم ID صالحاً مكوّناً من أرقام فقط.":"";
+}
+async function copyText(value){
+ try{await navigator.clipboard.writeText(value);status.textContent="تم النسخ إلى الحافظة.";}
+ catch{const field=sharebox.hidden?trader:sharedUrl;field.focus();field.select();status.textContent="حدد النص وانسخه يدوياً.";}
+}
+trader.addEventListener("input",refresh);
+copyID.addEventListener("click",()=>{if(valid(trader.value))copyText(trader.value)});
+generate.addEventListener("click",()=>{
+ if(!valid(trader.value))return;
+ const url=new URL(location.href);
+ url.search="";url.hash="";
+ url.searchParams.set("trader",trader.value);
+ sharedUrl.value=url.href;
+ sharebox.hidden=false;
+ status.textContent="الرابط جاهز للمشاركة. النسخ غير مفعّل حتى يؤكده العضو داخل المنصة.";
+});
+copyLink.addEventListener("click",()=>{if(!sharebox.hidden&&sharedUrl.value)copyText(sharedUrl.value)});
+const incoming=normalize(new URLSearchParams(location.search).get("trader")||"");
+if(valid(incoming))trader.value=incoming;
+refresh();
+</script>
+</body>
+</html>
