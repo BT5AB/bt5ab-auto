@@ -5,6 +5,7 @@ import { PAIRS } from "./public/market-auto.js";
 import { createScanBudget } from "./scan-budget.js";
 import { createAutoDemoCopy } from "./auto-demo-copy.js";
 import path from "node:path";
+import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 dotenv.config();
@@ -26,11 +27,14 @@ app.post("/api/copy/demo-events", (req,res) => {
   res.set("Cache-Control", "no-store");
   res.status(result.code).json({status:result.status, simulatedCopies:result.orders?.length ?? 0});
 });
+// Keep the original large HTML untouched and attach the new controls on serve.
+const originalIndex = path.join(__dirname,"public","index.html");
+app.get(["/","/index.html"], (_req,res) => {
+  const html = readFileSync(originalIndex,"utf8");
+  res.set("Cache-Control","no-store");
+  res.type("html").send(html.replace("</body>","<script type=\"module\" src=\"/market-main.js?v=1\"></script></body>"));
+});
 app.use(express.static(path.join(__dirname, "public")));
-
-app.get("/", (_req, res) =>
-  res.sendFile(path.join(__dirname, "public", "index.html"))
-);
 
 app.get("/api/health", (_req, res) =>
   res.json({
@@ -143,7 +147,7 @@ const scanBudget = createScanBudget();
 app.get("/api/auto-scan", async (req,res) => {
   const symbols = [...new Set(String(req.query.symbols||"").split(","))];
   const interval = String(req.query.interval||"5min");
-  if(!symbols.length || symbols.some(s=>!PAIRS.includes(s)) || !["1min","5min"].includes(interval)) {
+  if(symbols.length!==3 || symbols.some(s=>!PAIRS.includes(s)) || !["1min","5min"].includes(interval)) {
     return res.status(400).json({error:"Unsupported pairs or interval."});
   }
   res.set("Cache-Control","no-store");

@@ -1,5 +1,6 @@
 // Paper-only: a fresh eligible closed candle can create one simulated opportunity.
-export const PAIRS = ["EUR/USD","GBP/USD","USD/JPY","AUD/USD","EUR/GBP","USD/CAD"];
+import {FOREX_PAIRS} from "./pairs.js";
+export const PAIRS = FOREX_PAIRS;
 export function createMarketAuto({clock=Date.now}={}) {
   const last = new Map();
   return {evaluate(data, symbol, interval) {
