@@ -1,6 +1,8 @@
 import express from "express";
 import { analyze, closedCandles, AnalysisError } from "./analysis.js";
 import dotenv from "dotenv";
+import { PAIRS } from "./public/market-auto.js";
+import { createScanBudget } from "./scan-budget.js";
 import { createAutoDemoCopy } from "./auto-demo-copy.js";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -115,31 +117,45 @@ app.get("/api/candles", async (req, res) => {
   }
 });
 
+async function analyzeSymbol(symbol, interval) {
+  const candles = closedCandles(await getCandles(symbol, interval, 200), interval);
+  const analysis = analyze(candles);
+  const intervalMs = Number.parseInt(interval, 10) * 60000;
+  const age = Date.now() - (Date.parse(candles.at(-1).datetime.replace(" ", "T") + "Z") + intervalMs);
+  const stale = age > 2 * intervalMs;
+  if (stale) { analysis.direction = "WAIT"; analysis.reasons.push("Market data is stale"); }
+  return {source:"Twelve Data", symbol, interval, lastCandle:candles.at(-1), analysis, timezone:"UTC", stale};
+}
 app.get("/api/analyze", async (req, res) => {
   try {
     const symbol = String(req.query.symbol || "EUR/USD").toUpperCase();
     const interval = String(req.query.interval || "1min");
-    const candles = closedCandles(await getCandles(symbol, interval, 200), interval);
-    const analysis = analyze(candles);
-    const intervalMs = Number.parseInt(interval, 10) * 60000;
-    const age = Date.now() - (Date.parse(candles.at(-1).datetime.replace(" ", "T") + "Z") + intervalMs);
-    const stale = age > 2 * intervalMs;
-    if (stale) { analysis.direction = "WAIT"; analysis.reasons.push("Market data is stale"); }
     res.set("Cache-Control", "no-store");
-    res.json({
-      source: "Twelve Data",
-      symbol,
-      interval,
-      lastCandle: candles.at(-1),
-      analysis,
-      timezone: "UTC",
-      stale
-    });
+    res.json(await analyzeSymbol(symbol,interval));
   } catch (error) {
     res.status(error instanceof AnalysisError ? 422 : error instanceof RequestError ? error.status : 502).json({
       error: error instanceof AnalysisError || error instanceof RequestError ? error.message : "Could not retrieve market data."
     });
   }
+});
+
+const scanBudget = createScanBudget();
+app.get("/api/auto-scan", async (req,res) => {
+  const symbols = [...new Set(String(req.query.symbols||"").split(","))];
+  const interval = String(req.query.interval||"5min");
+  if(!symbols.length || symbols.some(s=>!PAIRS.includes(s)) || !["1min","5min"].includes(interval)) {
+    return res.status(400).json({error:"Unsupported pairs or interval."});
+  }
+  res.set("Cache-Control","no-store");
+  const results = await Promise.all(symbols.map(async symbol=>{
+    try {
+      const data = await scanBudget(symbol+":"+interval,()=>analyzeSymbol(symbol,interval));
+      return {symbol,data};
+    } catch(error) {
+      return {symbol,error: error.status===429?"limit": "market-data-unavailable"};
+    }
+  }));
+  res.json({mode:"paper-only",results});
 });
 
 app.use((req, res) =>
