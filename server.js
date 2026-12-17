@@ -10,12 +10,18 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.PORT || 3000);
 const API_KEY = process.env.TWELVE_DATA_API_KEY;
 
+app.use(express.json({ limit: "100kb" }));
 app.use(express.static(path.join(__dirname, "public")));
+
+// Friendly root check so opening the service URL never shows "Cannot GET /".
+app.get("/", (_req, res) => {
+  res.sendFile(path.join(__dirname, "public", "index.html"));
+});
 
 const allowedIntervals = new Set(["1min", "5min", "15min"]);
 const symbolPattern = /^[A-Z0-9]{3,8}\/[A-Z0-9]{3,8}$/;
 
-app.get("/api/health", (_req, res) => {
+app.get(["/api/health", "/api/health/"], (_req, res) => {
   res.json({
     app: "BT5AB AUTO COPY",
     server: "online",
@@ -79,6 +85,10 @@ app.get("/api/candles", async (req, res) => {
   }
 });
 
-app.listen(PORT, () => {
+app.use((req, res) => {
+  res.status(404).json({ error: "Route not found", path: req.path });
+});
+
+app.listen(PORT, "0.0.0.0", () => {
   console.log(`BT5AB server listening on port ${PORT}`);
 });
