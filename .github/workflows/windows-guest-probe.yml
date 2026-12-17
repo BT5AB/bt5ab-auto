@@ -1,0 +1,24 @@
+name: Windows guest launcher test
+on:
+  push:
+    branches:
+      - bt5ab-demo-copy
+    paths:
+      - '.github/workflows/windows-guest-probe.yml'
+permissions:
+  contents: read
+jobs:
+  windows-probe:
+    runs-on: windows-latest
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@8f4b7f84864484a7bf31766abe9204da3cbe65b3
+        with:
+          persist-credentials: false
+      - name: Run the exact Windows diagnostic
+        shell: cmd
+        run: echo. | BT5AB_TEST_WINDOWS.cmd
+      - name: Display connection result
+        if: always()
+        shell: cmd
+        run: if exist BT5AB_CONNECTION_RESULT.txt type BT5AB_CONNECTION_RESULT.txt
