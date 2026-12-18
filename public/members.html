@@ -11,7 +11,7 @@
 </style>
 </head>
 <body>
-<header><div><strong>BT5AB</strong><small>مركز النسخ الافتراضي</small></div><div class="toolbar"><a href="/#copyCenter">الموقع الرئيسي</a><button id="logout" hidden>خروج</button></div></header>
+<header><div><strong>BT5AB</strong><small>مركز النسخ · BT5AB</small></div><div class="toolbar"><a href="/#copyCenter">الموقع الرئيسي</a><button id="logout" hidden>خروج</button></div></header>
 <main>
 <div id="auth" class="auth panel">
 <h1>حسابك الخاص</h1><p class="muted">سجّل برقم حساب التداول، وكلمة مرور جديدة خاصة بـ BT5AB. لا تستخدم كلمة مرور الوسيط.</p>
@@ -20,9 +20,17 @@
 </div>
 <section id="pending" class="panel" hidden><h1>حساب العضو <span id="pendingId"></span></h1><p id="pendingText" class="notice"></p><button id="refresh">تحديث حالة التفعيل</button></section>
 <section id="dashboard" hidden>
-<div class="heading"><div><h1>لوحة تداولك</h1><p class="muted">رقم العضو <span id="account"></span> · محاكاة مستقلة</p></div><span id="runningState" class="status off">متوقف</span></div>
+<div class="heading"><div><h1>لوحة تداولك</h1><p class="muted">رقم العضو <span id="account"></span> · حساب عضو مستقل</p></div><span id="runningState" class="status off">متوقف</span></div>
 <div class="panel"><div class="grid"><div class="metric"><span>رصيد افتراضي للجلسة</span><b id="balance">$0.00</b></div><div class="metric"><span>صافي الجلسة الافتراضية</span><b id="net">$0.00</b></div><div class="metric"><span>صفقات مكتملة في السجل</span><b id="count">0</b></div><div class="metric"><span>النتائج المتحققة</span><b id="resultsCount">0 / 0</b><span>فوز / خسارة</span></div></div>
-<div class="notice" id="notice" role="status">متوقف</div><div class="actions"><button id="start" class="primary">▶ تشغيل الاختبار الآلي</button><button id="stop" class="danger">■ إيقاف الاختبار</button></div><p class="small muted" style="margin-top:12px;margin-bottom:0">محاكاة فقط، مدة كل فرصة دقيقة واحدة. لا يتم إرسال صفقات أو ربط حساب حقيقي. الإيقاف يمنع فرصاً جديدة؛ تُسوّى الفرصة المفتوحة إذا توفرت البيانات.</p></div>
+<div class="notice" id="notice" role="status">متوقف</div><div class="actions"><button id="start" class="primary">▶ تشغيل الاختبار الآلي</button><button id="stop" class="danger">■ إيقاف الاختبار</button></div><p class="small muted" style="margin-top:12px;margin-bottom:0">قسم الاختبار الافتراضي فقط، مدة كل فرصة دقيقة واحدة. لا يُرسل أوامر حقيقية. الإيقاف يمنع فرصاً جديدة؛ تُسوّى الفرصة المفتوحة إذا توفرت البيانات.</p></div>
+<section class="panel" id="realPanel">
+<div class="heading"><div><h2>التنفيذ الحقيقي</h2><p class="muted small">حساب العضو نفسه · اتصال بمنفّذ معتمد · تأكيد كل صفقة ونتيجتها</p></div><span id="realConnection" class="status off">غير مهيأ</span></div>
+<p id="realNotice" class="notice">لم يتم توثيق اتصال تنفيذي بالوسيط بعد. لا يتم إرسال أوامر حقيقية.</p>
+<div class="grid" style="margin-bottom:14px"><div class="metric"><span>آخر رصيد مؤكد</span><b id="realBalance">—</b></div><div class="metric"><span>صافي الجلسة المؤكد</span><b id="realNet">—</b></div></div>
+<label class="choice" style="margin-bottom:12px"><input type="checkbox" id="realConfirm"><span>أؤكد أن هذا حسابي وأوافق على تشغيل تنفيذ الصفقات بأموالي الحقيقية وفق إعداداتي المحفوظة.</span></label>
+<div class="actions"><button id="realStart" class="primary" disabled>تشغيل التنفيذ الحقيقي</button><button id="realStop" class="danger" disabled>إيقاف التنفيذ الحقيقي</button></div>
+<h3 style="margin-top:24px">سجل التنفيذ المؤكد من المنفّذ</h3><div class="table-scroll"><table><thead><tr><th>الزوج</th><th>الاتجاه</th><th>المبلغ</th><th>العائد</th><th>الحالة</th><th>الصافي</th></tr></thead><tbody id="realHistory"></tbody></table><p id="realEmpty" class="empty">لا يوجد تنفيذ حقيقي مؤكد.</p></div>
+</section>
 <section class="panel"><h2>رادار السوق</h2><div class="notice"><b id="activeTrade">لا توجد صفقة افتراضية مفتوحة</b><p id="radarTime" class="small muted" style="margin:4px 0 0">الرادار متوقف</p></div><div class="table-scroll"><table><thead><tr><th>الأصل المختار</th><th>العائد المرصود</th><th>آخر حالة</th><th>وقت الفحص</th></tr></thead><tbody id="radarList"></tbody></table></div></section>
 <form id="settings">
 <div class="two">

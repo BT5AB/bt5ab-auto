@@ -7,6 +7,7 @@ import { createAutoDemoCopy } from "./auto-demo-copy.js";
 import { createMarketFeed, MarketFeedError } from "./market-feed.js";
 import { createOTCFeed } from "./otc-feed.js";
 import { createMemberCopy, mountMemberCopy } from "./member-copy.js";
+import { createBrokerGateway } from "./broker-gateway.js";
 import path from "node:path";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -129,7 +130,12 @@ async function scanSymbols(symbols,interval,platform,sequential){
   return results;
 }
 
+const gateway=createBrokerGateway({
+ url:process.env.BT5AB_EXECUTOR_URL||"",token:process.env.BT5AB_EXECUTOR_TOKEN||"",
+ approvedBrokers:process.env.BT5AB_EXECUTOR_PERSISTENCE_CONFIRMED==="yes"&&process.env.BT5AB_MEMBERS_FILE?(process.env.BT5AB_EXECUTOR_APPROVED_BROKERS||"").split(",").map(x=>x.trim()).filter(Boolean):[]
+});
 const memberService=createMemberCopy({
+  gateway,
   file:process.env.BT5AB_MEMBERS_FILE||path.join(__dirname,".data","members.json"),
   adminKey:process.env.BT5AB_ADMIN_KEY||"",
   scan:(platform,symbols)=>scanSymbols(symbols,"1min",platform,true),

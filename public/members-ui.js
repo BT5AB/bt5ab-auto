@@ -2,6 +2,8 @@ import {PO_OTC_PAIRS,QX_REFERENCE_OTC} from "./pairs.js";
 const $=id=>document.getElementById(id);
 const strategies=["BT5AB القديم","RSI","MACD","EMA 20/50","Bollinger","Price Action"];
 let mode="login",page="auth",current=null,dirty=false,requesting=false;
+const realPending=m=>Boolean(m?.execution?.realHistory?.some(t=>["sending","pending","open","not_found"].includes(t.result)));
+const lockedSession=m=>Boolean(m?.running||m?.history.some(t=>t.result==="pending")||realPending(m));
 const labels={pending:"بانتظار التفعيل",approved:"مفعّل",rejected:"مرفوض",win:"فوز افتراضي",loss:"خسارة افتراضية",draw:"تعادل",unverified:"غير متحقق"};
 const fmt=n=>"$"+Number(n).toFixed(2);
 const shortDate=n=>new Date(n).toLocaleString("ar",{month:"short",day:"numeric",hour:"2-digit",minute:"2-digit"});
@@ -19,7 +21,7 @@ function checkbox(val,checked){const label=document.createElement("label");label
 const picked=id=>[...$(id).querySelectorAll("input:checked")].map(x=>x.value);
 function updatePairs(selected){$("pairs").replaceChildren(...available().map(p=>checkbox(p,selected.includes(p))));filterPairs();lockPairs();}
 function filterPairs(){const q=$("pairSearch").value.toUpperCase();for(const l of $("pairs").children)l.hidden=!l.textContent.toUpperCase().includes(q);}
-function lockPairs(){const n=picked("pairs").length;$("pairCount").textContent=n+" / 25";for(const i of $("pairs").querySelectorAll("input"))i.disabled=Boolean(current?.running||current?.history.some(t=>t.result==="pending")||(n>=25&&!i.checked));}
+function lockPairs(){const n=picked("pairs").length;$("pairCount").textContent=n+" / 25";for(const i of $("pairs").querySelectorAll("input"))i.disabled=Boolean(lockedSession(current)||(n>=25&&!i.checked));}
 function preview(){const n=Number($("multipliers").value),s=Number($("stake").value);$("stakePreview").textContent=Array.from({length:n+1},(_,i)=>fmt(s*2**i)).join(" → ");}
 function applySettings(s){$("platform").value=s.platform;$("startBalance").value=s.balance;for(const k of ["stake","multipliers","takeProfit","stopLoss"])$(k).value=s[k];$("strategies").replaceChildren(...strategies.map(x=>checkbox(x,s.strategies.includes(x))));updatePairs(s.pairs);preview();dirty=false;}
 function config(){return {platform:$("platform").value,pairs:picked("pairs"),strategies:picked("strategies"),stake:Number($("stake").value),multipliers:Number($("multipliers").value),balance:Number($("startBalance").value),takeProfit:Number($("takeProfit").value),stopLoss:Number($("stopLoss").value)};}
@@ -39,22 +41,47 @@ function render(m,force=false){
  $("history").replaceChildren(...m.history.map(t=>row([[shortDate(t.openedAt)], [t.symbol],[t.direction,t.direction==="CALL"?"good":"bad"],[fmt(t.stake)],[t.payoutPercent+"%"],[labels[t.result]||"بانتظار التسوية",t.result==="win"?"good":t.result==="loss"?"bad":"pending"],[t.pnl===null?"—":fmt(t.pnl),t.pnl<0?"bad":"good"]])));
  $("historyEmpty").hidden=m.history.length>0;
  renderRadar();
- const locked=m.running||m.history.some(t=>t.result==="pending");
+ const locked=lockedSession(m);
  for(const x of $("settings").querySelectorAll("input,select,button"))x.disabled=locked;
- lockPairs();$("start").disabled=locked||requesting;$("stop").disabled=!m.running||requesting;
+ lockPairs();$("start").disabled=locked||requesting;$("stop").disabled=!m.running||m.execution?.mode==="real"||requesting;renderReal();
 }
 
 const radarLabels={"otc-unavailable":"المصدر غير متاح","otc-key-or-plan":"المفتاح أو الخطة غير متاحة",limit:"حد الطلبات","payout-low":"عائد منخفض","payout-unavailable":"العائد غير متحقق","otc-closed":"مغلق","otc-data-unavailable":"بيانات غير متاحة",waiting:"انتظار توافق","paper-copy":"تم اختيار فرصة",candidate:"فرصة غير مختارة",duplicate:"تم فحص الشمعة"};
 function renderRadar(){
  if(!current||page!=="dashboard")return;
- const active=current.history.find(t=>t.result==="pending"),now=Date.now(),radar=current.radar||{};
- $("activeTrade").textContent=active?(active.symbol+" · "+(active.direction==="CALL"?"صعود":"هبوط")+" · "+(now<active.openedAt?"فرصة محاكاة مجدولة":now<active.expiresAt?"صفقة افتراضية قيد الاختبار":"بانتظار التسوية")):"لا توجد صفقة افتراضية مفتوحة";
- $("radarTime").textContent=active?"الانتظار حتى "+shortDate(active.expiresAt)+" — لا فرص جديدة قبل التسوية":current.running?"جارٍ فحص الأصول بالتناوب":"الرادار متوقف";
+ const active=current.execution?.mode==="real"?current.execution.realHistory?.find(t=>["sending","pending","open","not_found"].includes(t.result)):current.history.find(t=>t.result==="pending"),now=Date.now(),radar=current.radar||{};
+ $("activeTrade").textContent=active&&current.execution?.mode==="real"?(active.symbol+" · "+(active.direction==="CALL"?"صعود":"هبوط")+" · "+(active.result==="open"?"صفقة مؤكدة":"طلب غير مؤكد")):active?(active.symbol+" · "+(active.direction==="CALL"?"صعود":"هبوط")+" · "+(now<active.openedAt?"فرصة محاكاة مجدولة":now<active.expiresAt?"صفقة افتراضية قيد الاختبار":"بانتظار التسوية")):"لا توجد صفقة افتراضية مفتوحة";
+ $("radarTime").textContent=active?(active.expiresAt?"الانتظار حتى "+shortDate(active.expiresAt)+" — لا فرص جديدة قبل التسوية":"بانتظار تأكيد المنفّذ — لا فرص جديدة"):current.running?"جارٍ فحص الأصول بالتناوب":"الرادار متوقف";
  $("radarList").replaceChildren(...current.settings.pairs.map(pair=>{const r=radar[pair],fresh=r&&now-r.observedAt<=60000;return row([[pair],[fresh&&r.payout!==null?r.payout+"%":"—"],[r?(fresh?(radarLabels[r.status]||"انتظار"):"البيانات قديمة"):"لم يُفحص بعد"],[r?shortDate(r.observedAt):"—"]]);}));
 }
 
 async function loadSession(){try{render(await api("/me"),true);return;}catch(e){if(e.status!==401&&e.status!==403){$("authError").textContent=e.message;return;}}try{renderAdmin(await api("/admin"));}catch{show("auth");}}
-function busy(on){requesting=on;$("start").disabled=on||Boolean(current?.running||current?.history.some(t=>t.result==="pending"));$("stop").disabled=on||!current?.running;}
+
+const realLabels={sending:"جارٍ الإرسال",pending:"بانتظار التأكيد",not_found:"لا يوجد تأكيد",open:"صفقة مفتوحة مؤكدة",win:"ربح مؤكد",loss:"خسارة مؤكدة",draw:"تعادل مؤكد",rejected:"طلب مرفوض"};
+function renderReal(){
+ if(!current||page!=="dashboard")return;
+ const x=current.execution||{},has=Boolean(x.available);
+ $("realConnection").textContent=has?"منفّذ مهيأ — ينتظر التحقق":"غير مهيأ";
+ $("realConnection").classList.toggle("off",!has);
+ $("realNotice").textContent=x.mode==="real"?current.notice:has?"يتحقق الخادم من الرصيد والحساب وأوامر الوسيط قبل بدء التنفيذ.":"لا يوجد منفّذ معتمد متصل. لن تُرسل أي صفقة حقيقية.";
+ $("realBalance").textContent=x.realBalance===null||x.realBalance===undefined?"—":fmt(x.realBalance);
+ $("realNet").textContent=x.realBalance===null||x.realBalance===undefined?"—":fmt(x.realNet||0);
+ $("realConfirm").disabled=!has||lockedSession(current)||requesting;
+ $("realStart").disabled=!has||lockedSession(current)||requesting||!$("realConfirm").checked;
+ $("realStop").disabled=requesting||!current.running||x.mode!=="real";
+ $("realHistory").replaceChildren(...(x.realHistory||[]).map(t=>row([[t.symbol],[t.direction,t.direction==="CALL"?"good":"bad"],[fmt(t.stake)],[t.payoutPercent==null?"—":t.payoutPercent+"%"],[realLabels[t.result]||"غير مؤكد",t.result==="win"?"good":t.result==="loss"?"bad":"pending"],[t.pnl==null?"—":fmt(t.pnl),t.pnl<0?"bad":"good"]])));
+ $("realEmpty").hidden=Boolean(x.realHistory?.length);
+}
+$("realConfirm").onchange=renderReal;
+$("realStart").onclick=async()=>{
+ if(requesting||!$("realConfirm").checked||!$("settings").reportValidity())return;
+ if(!confirm("تشغيل التداول الحقيقي يعرّض أموالك للخسارة. هل تؤكد تشغيل حسابك وفق إعداداتك؟"))return;
+ busy(true);
+ let error;try{if(dirty)await save();render(await api("/start-real",{confirmed:true}),true);$("realConfirm").checked=false;}catch(e){error=e.message;}finally{busy(false);if(error)$("realNotice").textContent=error;}
+};
+$("realStop").onclick=async()=>{busy(true);let error;try{render(await api("/stop",{}));}catch(e){error=e.message;}finally{busy(false);if(error)$("realNotice").textContent=error;}};
+
+function busy(on){requesting=on;$("start").disabled=on||lockedSession(current);$("stop").disabled=on||!current?.running||current?.execution?.mode==="real";renderReal();}
 async function save(){const d=await api("/settings",config());dirty=false;render(d,true);$("settingsMessage").textContent="تم الحفظ";}
 $("settings").onsubmit=async e=>{e.preventDefault();if(requesting)return;busy(true);try{await save();}catch(e){$("settingsMessage").textContent=e.message;}finally{busy(false);}};
 $("start").onclick=async()=>{if(requesting||!$("settings").reportValidity())return;busy(true);try{if(dirty)await save();render(await api("/start",{}),true);}catch(e){$("notice").textContent=e.message;}finally{busy(false);}};
