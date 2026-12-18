@@ -51,6 +51,23 @@ function rsi(values, period = 14) {
   return 100 - 100 / (1 + avgGain / avgLoss);
 }
 
+
+// BT5AB short-term candle analysis; diagnostics only, no execution.
+function wolfIndicators(bars, close) {
+ const n=14, i=close.length-1;
+ const e5=ema(close,5)[i], e9=ema(close,9)[i], e21=ema(close,21)[i];
+ let tr=0,p=0,m=0,adx=0,dxs=[];
+ for(let j=1;j<bars.length;j++){
+  const a=bars[j],b=bars[j-1],up=a.high-b.high,down=b.low-a.low;
+  const t=Math.max(a.high-a.low,Math.abs(a.high-b.close),Math.abs(a.low-b.close));
+  const plus=up>down&&up>0?up:0,minus=down>up&&down>0?down:0;
+  if(j<=n){tr+=t;p+=plus;m+=minus;}else{tr=tr-tr/n+t;p=p-p/n+plus;m=m-m/n+minus;}
+  if(j>=n){const dx=p+m?100*Math.abs(p-m)/(p+m):0;dxs.push(dx);if(dxs.length===n)adx=dxs.reduce((a,b)=>a+b,0)/n;else if(dxs.length>n)adx=(adx*(n-1)+dx)/n;}
+ }
+ const body=bars.slice(-3).reduce((s,b)=>s+(b.close-b.open)/Math.max(1e-12,b.high-b.low),0);
+ return {EMA5:e5,EMA9:e9,EMA21:e21,ADX14:adx,DIPlus14:tr?100*p/tr:0,DIMinus14:tr?100*m/tr:0,body3:body,momentum3:close[i]-close[i-3]};
+}
+
 export function analyze(candles) {
   const close = candles.map(c => c.close);
   if (close.length < 60) throw new AnalysisError("Not enough closed candles.");
@@ -109,6 +126,7 @@ export function analyze(candles) {
     direction,
     score,
     indicators: {
+      ...wolfIndicators(candles, close),
       EMA20: e20[last],
       EMA50: e50[last],
       RSI14: r,
