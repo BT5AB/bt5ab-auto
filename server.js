@@ -31,12 +31,15 @@ app.post("/api/copy/demo-events", (req,res) => {
   res.set("Cache-Control", "no-store");
   res.status(result.code).json({status:result.status, simulatedCopies:result.orders?.length ?? 0});
 });
-// Keep the original large HTML untouched and attach the new controls on serve.
-const originalIndex = path.join(__dirname,"public","index.html");
-app.get(["/","/index.html"], (_req,res) => {
-  const html = readFileSync(originalIndex,"utf8");
+// One member entry point; retain the old index file in source control, not as a second UI.
+const memberIndex = path.join(__dirname,"public","members.html");
+app.get("/", (_req,res) => {
   res.set("Cache-Control","no-store");
-  res.type("html").send(html.replace("</body>","<script type=\"module\" src=\"/market-main.js?v=12\"></script></body>"));
+  res.type("html").send(readFileSync(memberIndex,"utf8"));
+});
+app.get(["/index.html","/members.html"], (req,res) => {
+  res.set("Cache-Control","no-store");
+  res.redirect(302,req.query.admin==="1"?"/?admin=1":"/");
 });
 app.use(express.static(path.join(__dirname, "public")));
 
@@ -72,6 +75,15 @@ app.get("/api/candles", async (req, res) => {
   }
 });
 
+// Shared public market-data snapshots, never member account data.
+const chartSnapshots = new Map();
+const chartKey = (platform,symbol,interval) => platform+":"+symbol+":"+interval;
+function readChart(platform,symbol){
+  const data=chartSnapshots.get(chartKey(platform,symbol,"1min"));
+  if(!data)return null;
+  const closeTime=Date.parse(data.lastCandle.datetime.replace(" ","T")+"Z")+60000;
+  return {...data,stale:Boolean(data.stale||Date.now()-closeTime>60000)};
+}
 async function analyzeSymbol(symbol, interval, platform) {
   const packet = await getCandles(symbol, interval, 200, platform);
   const candles = closedCandles(packet.values, interval);
@@ -80,7 +92,9 @@ async function analyzeSymbol(symbol, interval, platform) {
   const age = Date.now() - (Date.parse(candles.at(-1).datetime.replace(" ", "T") + "Z") + intervalMs);
   const stale = packet.stale || age > intervalMs;
   if (stale) { analysis.direction = "WAIT"; analysis.reasons.push("Market data is stale"); }
-  return {source:packet.source, ...(packet.platform?{platform:packet.platform,venue:packet.venue}:{}), symbol, interval, lastCandle:candles.at(-1), candles:candles.slice(-60), analysis, timezone:"UTC", stale};
+  const data={source:packet.source, ...(packet.platform?{platform:packet.platform,venue:packet.venue}:{}), symbol, interval, lastCandle:candles.at(-1), candles:candles.slice(-60), analysis, timezone:"UTC", stale};
+  if(symbol.endsWith(" OTC")&&["Pocket Option","Quotex"].includes(platform)&&ALL_PAIRS.includes(symbol)&&interval==="1min")chartSnapshots.set(chartKey(platform,symbol,interval),data);
+  return data;
 }
 app.get("/api/analyze", async (req, res) => {
   try {
@@ -135,7 +149,8 @@ const gateway=createBrokerGateway({
  approvedBrokers:process.env.BT5AB_EXECUTOR_PERSISTENCE_CONFIRMED==="yes"&&process.env.BT5AB_MEMBERS_FILE?(process.env.BT5AB_EXECUTOR_APPROVED_BROKERS||"").split(",").map(x=>x.trim()).filter(Boolean):[]
 });
 const memberService=createMemberCopy({
-  gateway,
+  gateway,readChart,
+  loadChart:(platform,symbol)=>scanBudget(chartKey(platform,symbol,"1min"),()=>analyzeSymbol(symbol,"1min",platform)),
   file:process.env.BT5AB_MEMBERS_FILE||path.join(__dirname,".data","members.json"),
   adminKey:process.env.BT5AB_ADMIN_KEY||"",
   adminPassword:process.env.BT5AB_ADMIN_PASSWORD||"",

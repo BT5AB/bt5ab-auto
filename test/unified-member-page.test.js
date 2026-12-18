@@ -1,0 +1,24 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {readFileSync} from "node:fs";
+const html=readFileSync(new URL("../public/members.html",import.meta.url),"utf8");
+const server=readFileSync(new URL("../server.js",import.meta.url),"utf8");
+test("the root and old member bookmarks lead to one authenticated member UI",()=>{
+ assert.match(server,/app\.get\("\/",/);
+ assert.match(server,/memberIndex = path\.join\(__dirname,"public","members\.html"\)/);
+ assert.match(server,/app\.get\(\["\/index\.html","\/members\.html"\]/);
+ assert.match(server,/req\.query\.admin==="1"\?"\/\?admin=1":"\/"/);
+ assert.ok(!server.includes("market-main.js"));
+});
+test("one member navigation, settings form, chart and history section",()=>{
+ const ids=[...html.matchAll(/\bid="([^"]+)"/g)].map(m=>m[1]);
+ assert.equal(ids.length,new Set(ids).size);
+ assert.equal((html.match(/<nav /g)||[]).length,1);
+ for(const id of ["copyCenter","chartDesk","settings","radar","tradeLog"]){
+  assert.ok(ids.includes(id));assert.ok(html.includes('href="#'+id+'"'));
+ }
+ assert.equal((html.match(/<iframe /g)||[]).length,1);
+ assert.match(html,/<section id="dashboard" hidden>/);
+ assert.ok(!html.includes('href="/#copyCenter"'));
+ assert.equal((html.match(/<h2>سجل صفقاتي<\/h2>/g)||[]).length,1);
+});

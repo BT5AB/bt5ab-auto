@@ -20,7 +20,7 @@ const eq=(a,b)=>timingSafeEqual(Buffer.from(hash(a),"hex"),Buffer.from(hash(b),"
 const passwordHash=(p,salt)=>scryptSync(p,salt,64).toString("hex");
 const stamp=c=>Date.parse(c.datetime.replace(" ","T")+"Z");
 
-export function createMemberCopy({file,adminKey="",adminPassword="",clock=Date.now,scan,loadCandles,gateway}={}){
+export function createMemberCopy({file,adminKey="",adminPassword="",clock=Date.now,scan,loadCandles,gateway,readChart,loadChart}={}){
  let members=Object.create(null);
  if(file){try{Object.assign(members,JSON.parse(readFileSync(file,"utf8")));}catch(e){if(e.code!=="ENOENT")throw e;}}
  const runtime=new Map(),tokens=new Map(),busy=new Set();
@@ -59,6 +59,16 @@ export function createMemberCopy({file,adminKey="",adminPassword="",clock=Date.n
   save();
  }
  function view(id){const m=get(id);return {id:m.id,status:m.status,settings:m.settings,history:m.history,running:m.running,net:m.net,step:m.step,notice:m.notice,sessionStart:m.sessionStart??null,radar:m.radar??{},execution:{available:Boolean(gateway?.enabled(m.settings.platform)),mode:m.mode||"paper",realHistory:m.realHistory||[],realNet:m.realNet||0,realBalance:m.realBalance??null}};}
+ async function chart(id,symbol,refresh=false){
+  const m=approved(id),s=m.settings;
+  if(typeof symbol!=="string"||!s.pairs.includes(symbol))throw err("اختر زوجاً من إعداداتك المحفوظة أولاً.",400);
+  // Polling only reads cached public candles; the manual button uses the shared quota.
+  if(refresh&&!m.running&&!realPending(m)&&!pending(m)&&loadChart){
+   try{await loadChart(s.platform,symbol);}catch(e){throw err(e.status===429?"تم بلوغ حد طلبات البيانات؛ حاول لاحقاً.":"تعذر تحديث شموع OTC من المصدر.",e.status===429?429:503);}
+  }
+  if(m.status!=="approved"||m.settings!==s)throw err("غيّر العضو حالة الحساب أو الإعدادات.",409);
+  return {symbol,platform:s.platform,data:readChart?.(s.platform,symbol)||null};
+ }
  const pending=m=>m.history.find(t=>t.result==="pending");
  const realPending=m=>m.realHistory?.find(t=>["sending","pending","open","not_found"].includes(t.result));
  function settings(id,s){const m=approved(id);if(m.running||pending(m)||realPending(m))throw err("أوقف الجلسة وانتظر نهاية الصفقة الافتراضية أولاً",409);m.settings=validateSettings(s);save();return view(id);}
@@ -192,7 +202,7 @@ export function createMemberCopy({file,adminKey="",adminPassword="",clock=Date.n
   finally{busy.delete(id);}
  }
  function tickAll(){for(const [id,m] of Object.entries(members))if((m.running&&m.status==="approved")||pending(m)||realPending(m))void tick(id);}
- return {register,login,adminLogin,authenticate,logout:token=>tokens.delete(hash(token||"")),list,activate,view,settings,start,startReal,stop,tick,tickAll};
+ return {register,login,adminLogin,authenticate,logout:token=>tokens.delete(hash(token||"")),list,activate,view,chart,settings,start,startReal,stop,tick,tickAll};
 }
 
 export function mountMemberCopy(app,{service}){
@@ -217,6 +227,8 @@ export function mountMemberCopy(app,{service}){
  route("post","/logout",null,(req,res)=>{service.logout(cookie(req));setCookie(req,res,"");return {ok:true};});
  route("post","/admin-logout",null,(req,res)=>{service.logout(cookie(req,"admin"));setCookie(req,res,"","admin");return {ok:true};});
  route("get","/me","member",(_q,_r,s)=>service.view(s.id));
+ route("get","/chart","member",(q,_r,s)=>service.chart(s.id,q.query.symbol));
+ route("post","/chart/refresh","member",(q,_r,s)=>service.chart(s.id,q.body.symbol,true));
  route("post","/settings","member",(q,_r,s)=>service.settings(s.id,q.body));
  route("post","/start","member",(_q,_r,s)=>service.start(s.id));
  route("post","/start-real","member",(q,_r,s)=>service.startReal(s.id,q.body.confirmed));

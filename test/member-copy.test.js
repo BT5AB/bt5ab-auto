@@ -94,3 +94,21 @@ test("admin password overrides legacy key; isolated member and admin browser ses
  await call("post","/admin-logout",{},admin.cookie);
  assert.equal((await call("get","/admin",{},admin.cookie)).status,401);
 });
+
+test("chart snapshots respect member approval, saved pairs, and manual-only data requests",async()=>{
+ let loads=0;const snapshot={symbol:pair,source:"OTCharts",candles:[{close:1}]};
+ const s=createMemberCopy({readChart:(platform,symbol)=>loads&&platform==="Pocket Option"&&symbol===pair?snapshot:null,loadChart:async()=>{loads++;}});
+ s.register("1234","private-test-password");
+ await assert.rejects(s.chart("1234",pair),{status:403});
+ s.activate("1234","approved");
+ await assert.rejects(s.chart("1234","USD/JPY OTC",true),{status:400});
+ assert.equal((await s.chart("1234",pair)).data,null);
+ assert.equal(loads,0);
+ assert.deepEqual((await s.chart("1234",pair,true)).data,snapshot);
+ assert.equal(loads,1);
+ s.start("1234");
+ await s.chart("1234",pair,true);assert.equal(loads,1);
+ s.stop("1234");
+ s.activate("1234","rejected");
+ await assert.rejects(s.chart("1234",pair,true),{status:403});
+});
