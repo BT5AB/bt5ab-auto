@@ -11,6 +11,10 @@ if(section) {
   const start=actions?.querySelector(".primary"), stop=actions?.querySelector(".danger");
   if(controls&&start&&stop){
     controls.replaceChildren();
+    const memberLink=document.createElement("a");
+    memberLink.href="/members.html";memberLink.textContent="لوحة حسابي والنسخ الافتراضي";
+    memberLink.style.cssText="display:block;padding:14px;margin:12px 0;background:#12382f;border:1px solid #43c5a1;color:#a6f5de;border-radius:10px;text-align:center;text-decoration:none;font-weight:bold";
+    controls.before(memberLink);
     const choices=[];
     function field(labelText, input){
       const field=document.createElement("div");field.className="field";

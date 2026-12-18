@@ -1,0 +1,154 @@
+import {randomBytes, scryptSync, timingSafeEqual, createHash} from "node:crypto";
+import {mkdirSync, readFileSync, writeFileSync, renameSync} from "node:fs";
+import {dirname} from "node:path";
+import {PO_OTC_PAIRS,QX_REFERENCE_OTC} from "./public/pairs.js";
+import {createSequentialPaper} from "./public/sequential-paper.js";
+
+export const STRATEGIES=["BT5AB القديم","RSI","MACD","EMA 20/50","Bollinger","Price Action"];
+const presets=()=>({platform:"Pocket Option",pairs:["EUR/USD OTC"],strategies:["BT5AB القديم","RSI"],stake:1,multipliers:0,takeProfit:0,stopLoss:0,balance:1000});
+const pairsFor=p=>p==="Pocket Option"?PO_OTC_PAIRS:p==="Quotex"?QX_REFERENCE_OTC:[];
+const money=x=>Math.round(x*100)/100;
+const err=(message,code=400)=>Object.assign(new Error(message),{status:code});
+export function validateSettings(s){
+ const numeric=(x,min,max,integer=false)=>typeof x==="number"&&Number.isFinite(x)&&x>=min&&x<=max&&(!integer||Number.isInteger(x));
+ const valid=(a,allowed,min,max)=>Array.isArray(a)&&a.length>=min&&a.length<=max&&new Set(a).size===a.length&&a.every(x=>allowed.includes(x));
+ if(!s||!valid(s.pairs,pairsFor(s.platform),1,25)||!valid(s.strategies,STRATEGIES,2,6)||!numeric(s.stake,1,10000)||!numeric(s.multipliers,0,3,true)||!numeric(s.takeProfit,0,100)||!numeric(s.stopLoss,0,100)||!numeric(s.balance,1,1000000)||s.stake>s.balance)throw err("تحقق من الإعدادات والأزواج والمؤشرات.");
+ return {platform:s.platform,pairs:[...s.pairs],strategies:[...s.strategies],stake:money(s.stake),multipliers:s.multipliers,takeProfit:s.takeProfit,stopLoss:s.stopLoss,balance:money(s.balance)};
+}
+const hash=x=>createHash("sha256").update(String(x)).digest("hex");
+const eq=(a,b)=>timingSafeEqual(Buffer.from(hash(a),"hex"),Buffer.from(hash(b),"hex"));
+const passwordHash=(p,salt)=>scryptSync(p,salt,64).toString("hex");
+const stamp=c=>Date.parse(c.datetime.replace(" ","T")+"Z");
+
+export function createMemberCopy({file,adminKey="",clock=Date.now,scan,loadCandles}={}){
+ let members=Object.create(null);
+ if(file){try{Object.assign(members,JSON.parse(readFileSync(file,"utf8")));}catch(e){if(e.code!=="ENOENT")throw e;}}
+ const runtime=new Map(),tokens=new Map(),busy=new Set();
+ const save=()=>{if(file){mkdirSync(dirname(file),{recursive:true,mode:0o700});writeFileSync(file+".tmp",JSON.stringify(members),{mode:0o600});renameSync(file+".tmp",file);}};
+ // A restart never silently resumes a user's session.
+ for(const m of Object.values(members)){if(m.running){m.running=false;m.notice="توقفت الجلسة بعد إعادة تشغيل الخادم. شغّلها يدوياً.";}}
+ save();
+ const get=id=>{const m=members[id];if(!m)throw err("العضو غير موجود",404);return m;};
+ const approved=id=>{const m=get(id);if(m.status!=="approved")throw err("بانتظار تفعيل الإدارة",403);return m;};
+ const issue=(id,role)=>{const token=randomBytes(32).toString("hex");tokens.set(hash(token),{id,role,expires:clock()+86400000});return token;};
+ function authenticate(token){const key=hash(token||"");const session=tokens.get(key);if(!session||session.expires<=clock()){tokens.delete(key);throw err("سجّل الدخول أولاً",401);}return session;}
+ function register(id,password){
+  if(typeof id!=="string"||!/^[0-9]{4,30}$/.test(id)||typeof password!=="string"||password.length<8||password.length>128)throw err("أدخل رقم حساب التداول وكلمة مرور خاصة من 8 أحرف على الأقل.");
+  if(members[id])throw err("هذا الرقم مسجل مسبقاً. سجّل الدخول.",409);
+  if(Object.keys(members).length>=2000)throw err("الحد الأقصى للأعضاء",503);
+  const salt=randomBytes(16).toString("hex");
+  members[id]={id,status:"pending",salt,passwordHash:passwordHash(password,salt),createdAt:clock(),settings:presets(),history:[],running:false,net:0,step:0,notice:"بانتظار موافقة الإدارة"};
+  save();return issue(id,"member");
+ }
+ function login(id,password){
+  const m=members[id];if(typeof password!=="string"||password.length>128||!m||!eq(passwordHash(password,m.salt),m.passwordHash))throw err("رقم الحساب أو كلمة المرور غير صحيحة",401);
+  return issue(id,"member");
+ }
+ function adminLogin(key){
+  if(adminKey.length<20)throw err("لم يتم إعداد مفتاح الإدارة على الخادم بعد",503);
+  if(typeof key!=="string"||!eq(key,adminKey))throw err("مفتاح الإدارة غير صحيح",401);
+  return issue("admin","admin");
+ }
+ function list(){return Object.values(members).map(({id,status,createdAt,running})=>({id,status,createdAt,running}));}
+ function activate(id,status){
+  if(!["approved","rejected","pending"].includes(status))throw err("حالة غير صحيحة");
+  const m=get(id);m.status=status;
+  if(status!=="approved"){m.running=false;runtime.delete(id);m.notice="تم إيقاف تفعيل العضو";}
+  save();
+ }
+ function view(id){const m=get(id);return {id:m.id,status:m.status,settings:m.settings,history:m.history,running:m.running,net:m.net,step:m.step,notice:m.notice,sessionStart:m.sessionStart??null,radar:m.radar??{}};}
+ const pending=m=>m.history.find(t=>t.result==="pending");
+ function settings(id,s){const m=approved(id);if(m.running||pending(m))throw err("أوقف الجلسة وانتظر نهاية الصفقة الافتراضية أولاً",409);m.settings=validateSettings(s);save();return view(id);}
+ function start(id){const m=approved(id);if(m.running)return view(id);if(pending(m))throw err("انتظر تسوية الصفقة الافتراضية السابقة",409);m.running=true;m.net=0;m.step=0;m.sessionStart=clock();m.radar={};m.notice="بانتظار البيانات والأسعار";runtime.set(id,{engine:createSequentialPaper({limit:Infinity,clock}),at:0,offset:0,epoch:randomBytes(8).toString("hex")});save();return view(id);}
+ function stop(id){const m=approved(id);m.running=false;runtime.delete(id);m.notice="متوقف يدوياً — لا صفقات جديدة";save();return view(id);}
+ function guard(m){
+  const s=m.settings;
+  if(s.takeProfit>0&&m.net>=s.balance*s.takeProfit/100)return "تم بلوغ حد جني الأرباح الافتراضي";
+  if(s.stopLoss>0&&m.net<=-s.balance*s.stopLoss/100)return "تم بلوغ حد وقف الخسارة الافتراضي";
+  return null;
+ }
+ async function tick(id){
+  const m=get(id);if(busy.has(id))return;busy.add(id);
+  try{
+   const t=pending(m);
+   if(t){
+    if(clock()<t.expiresAt||(t.retryAt||0)>clock())return;
+    try{
+     const rows=await loadCandles(t.platform,t.symbol);
+     const c=rows.find(c=>stamp(c)===t.openedAt);
+     if(!c)throw Error("No exact closed candle");
+     const move=Math.sign(c.close-c.open);
+     t.result=move===0?"draw":move===(t.direction==="CALL"?1:-1)?"win":"loss";
+     t.entry=c.open;t.exit=c.close;t.pnl=money(t.result==="win"?t.stake*t.payoutPercent/100:t.result==="loss"?-t.stake:0);
+     m.net=money(m.net+t.pnl);
+     m.step=t.result==="loss"&&m.step<m.settings.multipliers?m.step+1:0;
+     const g=guard(m);if(g){m.running=false;runtime.delete(id);m.notice=g+" — إعادة التشغيل يدوياً";}
+     else m.notice=m.running?"تمت تسوية الصفقة الافتراضية":"متوقف؛ تمت تسوية الصفقة السابقة";
+    }catch{
+     if(clock()-t.expiresAt>=600000){t.result="unverified";t.pnl=null;m.notice="تعذر التحقق من النتيجة؛ لم يتم احتساب ربح أو خسارة.";m.step=0;}
+     else {t.retryAt=clock()+60000;m.notice="بانتظار شمعة التسوية الموثقة";}
+    }
+    save();return;
+   }
+   const r=runtime.get(id);if(!m.running||m.status!=="approved"||!r||r.at>clock())return;
+   r.at=clock()+60000;
+   const s=m.settings,stake=money(s.stake*2**m.step);
+   // Even simulated stake cannot exceed available virtual funds or optional loss limit.
+   const remaining=s.balance+m.net;
+   const lossRemaining=s.stopLoss>0?s.balance*s.stopLoss/100+m.net:Infinity;
+   if(stake>remaining||stake>lossRemaining){m.running=false;runtime.delete(id);m.notice="المبلغ يتجاوز الرصيد الافتراضي أو حد الخسارة";save();return;}
+   // Respect the provider's per-scan budget: rotate through the chosen assets.
+   const batchSize=Math.min(3,s.pairs.length),batchPairs=Array.from({length:batchSize},(_,i)=>s.pairs[(r.offset+i)%s.pairs.length]);
+   r.offset=(r.offset+batchSize)%s.pairs.length;
+   const items=await scan(s.platform,batchPairs);
+   if(!m.running||runtime.get(id)!==r||m.status!=="approved")return;
+   const b=r.engine.scan(items,{symbols:s.pairs,strategies:s.strategies,platform:s.platform,interval:"1min"});
+   m.radar??={};
+   for(const item of items){
+    const record=b.results.find(x=>x.symbol===item.symbol);
+    m.radar[item.symbol]={status:record?.status||item.error||"waiting",payout:record?.payout??null,observedAt:clock()};
+   }
+   if(!b.order){
+    const blocked=items.length&&items.every(x=>["otc-unavailable","otc-key-or-plan","limit","payout-unavailable"].includes(x.error));
+    if(blocked)r.at=clock()+300000;
+    m.notice=blocked?"مصدر OTC أو الحصة غير متاح؛ لا صفقات.":"بانتظار توافق المؤشرات وعائد 85% على الأقل";save();return;
+   }
+   const {symbol,direction,payoutPercent,platform}=b.order;
+   // Forward-only paper test: entry and exit use the next full minute candle,
+   // not a fabricated live fill. No broker is called and results are not broker payouts.
+   const openedAt=Math.floor(clock()/60000)*60000+60000;
+   m.history.unshift({id:randomBytes(10).toString("hex"),symbol,direction,payoutPercent,platform,stake,openedAt,expiresAt:openedAt+60000,result:"pending",pnl:null});
+   m.history=m.history.slice(0,200);m.notice="فرصة افتراضية — تسوية بعد شمعة دقيقة واحدة";save();
+  }catch{if(m.running){m.notice="تعذر جلب بيانات السوق؛ لا صفقات جديدة";save();}}
+  finally{busy.delete(id);}
+ }
+ function tickAll(){for(const [id,m] of Object.entries(members))if((m.running&&m.status==="approved")||pending(m))void tick(id);}
+ return {register,login,adminLogin,authenticate,logout:token=>tokens.delete(hash(token||"")),list,activate,view,settings,start,stop,tick,tickAll};
+}
+
+export function mountMemberCopy(app,{service}){
+ const cookie=(req)=>req.headers.cookie?.split(";").map(x=>x.trim()).find(x=>x.startsWith("bt5ab_member="))?.slice(13);
+ const setCookie=(req,res,token)=>res.set("Set-Cookie","bt5ab_member="+token+"; Path=/api/members; HttpOnly; SameSite=Strict; Max-Age="+(token?86400:0)+(req.secure||req.get("x-forwarded-proto")==="https"?"; Secure":""));
+ const rates=new Map();
+ function rate(req){const key=req.ip||"unknown",now=Date.now();if(rates.size>10000)for(const [k,v] of rates)if(v.until<now)rates.delete(k);let r=rates.get(key);if(!r||r.until<now)rates.set(key,r={until:now+60000,count:0});if(++r.count>12)throw err("انتظر دقيقة قبل المحاولة مجدداً",429);}
+ function route(method,path,role,fn,authRate=false){app[method]("/api/members"+path,(req,res)=>{
+  res.set("Cache-Control","no-store");
+  try{
+   if(method!=="get"&&(req.get("Sec-Fetch-Site")==="cross-site"||!req.is("application/json")))throw err("طلب غير مسموح",403);
+   if(authRate)rate(req);
+   const session=role?service.authenticate(cookie(req)):null;
+   if(role&&session.role!==role)throw err("غير مسموح",403);
+   res.json(fn(req,res,session));
+  }catch(e){res.status(e.status||500).json({error:e.status?e.message:"حدث خطأ في الخادم"});}
+ });}
+ route("post","/register",null,(req,res)=>{setCookie(req,res,service.register(req.body.id,req.body.password));return {ok:true};},true);
+ route("post","/login",null,(req,res)=>{setCookie(req,res,service.login(req.body.id,req.body.password));return {ok:true};},true);
+ route("post","/admin-login",null,(req,res)=>{setCookie(req,res,service.adminLogin(req.body.key));return {ok:true};},true);
+ route("post","/logout",null,(req,res)=>{service.logout(cookie(req));setCookie(req,res,"");return {ok:true};});
+ route("get","/me","member",(_q,_r,s)=>service.view(s.id));
+ route("post","/settings","member",(q,_r,s)=>service.settings(s.id,q.body));
+ route("post","/start","member",(_q,_r,s)=>service.start(s.id));
+ route("post","/stop","member",(_q,_r,s)=>service.stop(s.id));
+ route("get","/admin","admin",()=>service.list());
+ route("post","/admin/activate","admin",q=>{service.activate(String(q.body.id),q.body.status);return service.list();});
+}

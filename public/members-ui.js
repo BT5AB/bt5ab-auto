@@ -1,0 +1,66 @@
+import {PO_OTC_PAIRS,QX_REFERENCE_OTC} from "./pairs.js";
+const $=id=>document.getElementById(id);
+const strategies=["BT5AB القديم","RSI","MACD","EMA 20/50","Bollinger","Price Action"];
+let mode="login",page="auth",current=null,dirty=false,requesting=false;
+const labels={pending:"بانتظار التفعيل",approved:"مفعّل",rejected:"مرفوض",win:"فوز افتراضي",loss:"خسارة افتراضية",draw:"تعادل",unverified:"غير متحقق"};
+const fmt=n=>"$"+Number(n).toFixed(2);
+const shortDate=n=>new Date(n).toLocaleString("ar",{month:"short",day:"numeric",hour:"2-digit",minute:"2-digit"});
+const available=()=> $("platform").value==="Pocket Option"?PO_OTC_PAIRS:QX_REFERENCE_OTC;
+async function api(path, data){
+ const r=await fetch("/api/members"+path,{method:data===undefined?"GET":"POST",...(data===undefined?{}:{headers:{"Content-Type":"application/json"},body:JSON.stringify(data)}),cache:"no-store"});
+ const d=await r.json();if(!r.ok)throw Object.assign(Error(d.error||"تعذر الاتصال"),{status:r.status});return d;
+}
+function show(name){page=name;for(const x of ["auth","pending","dashboard","admin"])$(x).hidden=x!==name;$("logout").hidden=name==="auth";}
+function tab(name){mode=name;for(const t of ["login","register","admin"])$(t+"Tab").setAttribute("aria-selected",String(name===t));$("idField").hidden=name==="admin";$("memberId").required=name!=="admin";$("password").minLength=name==="admin"?20:8;$("password").autocomplete=name==="register"?"new-password":"current-password";$("passLabel").firstChild.textContent=name==="admin"?"مفتاح الإدارة":"كلمة المرور";$("authSubmit").textContent=name==="register"?"إرسال طلب التفعيل":"دخول";$("authError").textContent="";}
+for(const t of ["login","register","admin"])$(t+"Tab").onclick=()=>tab(t);
+$("authForm").onsubmit=async e=>{e.preventDefault();$("authSubmit").disabled=true;try{await api(mode==="admin"?"/admin-login":"/"+mode,mode==="admin"?{key:$("password").value}:{id:$("memberId").value,password:$("password").value});$("password").value="";await loadSession();}catch(e){$("authError").textContent=e.message;}finally{$("authSubmit").disabled=false;}};
+$("logout").onclick=async()=>{try{await api("/logout",{});current=null;dirty=false;show("auth");}catch(e){alert(e.message);}};
+function checkbox(val,checked){const label=document.createElement("label");label.className="choice";const input=document.createElement("input");input.type="checkbox";input.value=val;input.checked=checked;const text=document.createElement("span");text.textContent=val;label.append(input,text);return label;}
+const picked=id=>[...$(id).querySelectorAll("input:checked")].map(x=>x.value);
+function updatePairs(selected){$("pairs").replaceChildren(...available().map(p=>checkbox(p,selected.includes(p))));filterPairs();lockPairs();}
+function filterPairs(){const q=$("pairSearch").value.toUpperCase();for(const l of $("pairs").children)l.hidden=!l.textContent.toUpperCase().includes(q);}
+function lockPairs(){const n=picked("pairs").length;$("pairCount").textContent=n+" / 25";for(const i of $("pairs").querySelectorAll("input"))i.disabled=Boolean(current?.running||current?.history.some(t=>t.result==="pending")||(n>=25&&!i.checked));}
+function preview(){const n=Number($("multipliers").value),s=Number($("stake").value);$("stakePreview").textContent=Array.from({length:n+1},(_,i)=>fmt(s*2**i)).join(" → ");}
+function applySettings(s){$("platform").value=s.platform;$("startBalance").value=s.balance;for(const k of ["stake","multipliers","takeProfit","stopLoss"])$(k).value=s[k];$("strategies").replaceChildren(...strategies.map(x=>checkbox(x,s.strategies.includes(x))));updatePairs(s.pairs);preview();dirty=false;}
+function config(){return {platform:$("platform").value,pairs:picked("pairs"),strategies:picked("strategies"),stake:Number($("stake").value),multipliers:Number($("multipliers").value),balance:Number($("startBalance").value),takeProfit:Number($("takeProfit").value),stopLoss:Number($("stopLoss").value)};}
+$("settings").oninput=()=>{dirty=true;$("settingsMessage").textContent="تغييرات غير محفوظة";preview();};
+$("platform").onchange=()=>updatePairs([]);
+$("pairSearch").oninput=e=>{e.stopPropagation();filterPairs();};
+$("pairs").onchange=lockPairs;
+function row(values){const tr=document.createElement("tr");for(const [text,cls] of values){const td=document.createElement("td");td.textContent=text;if(cls)td.className=cls;tr.append(td);}return tr;}
+function render(m,force=false){
+ const prior=current;current=m;
+ if(m.status!=="approved"){show("pending");$("pendingId").textContent=m.id;$("pendingText").textContent=m.status==="rejected"?"تم رفض طلب التفعيل أو إلغاء وصولك.":"تم إرسال طلبك إلى الإدارة. بعد الموافقة ستظهر إعداداتك.";return;}
+ const fresh=page!=="dashboard";show("dashboard");$("account").textContent=m.id;
+ if(force||fresh||(!dirty&&JSON.stringify(prior?.settings)!==JSON.stringify(m.settings)))applySettings(m.settings);
+ $("runningState").textContent=m.running?"قيد التحليل":"متوقف";$("runningState").classList.toggle("off",!m.running);
+ $("notice").textContent=m.notice;$("balance").textContent=fmt(m.settings.balance+m.net);$("net").textContent=fmt(m.net);$("net").className=m.net<0?"bad":"good";
+ const completed=m.history.filter(t=>["win","loss","draw"].includes(t.result));$("count").textContent=completed.length;$("resultsCount").textContent=completed.filter(t=>t.result==="win").length+" / "+completed.filter(t=>t.result==="loss").length;
+ $("history").replaceChildren(...m.history.map(t=>row([[shortDate(t.openedAt)], [t.symbol],[t.direction,t.direction==="CALL"?"good":"bad"],[fmt(t.stake)],[t.payoutPercent+"%"],[labels[t.result]||"بانتظار التسوية",t.result==="win"?"good":t.result==="loss"?"bad":"pending"],[t.pnl===null?"—":fmt(t.pnl),t.pnl<0?"bad":"good"]])));
+ $("historyEmpty").hidden=m.history.length>0;
+ renderRadar();
+ const locked=m.running||m.history.some(t=>t.result==="pending");
+ for(const x of $("settings").querySelectorAll("input,select,button"))x.disabled=locked;
+ lockPairs();$("start").disabled=locked||requesting;$("stop").disabled=!m.running||requesting;
+}
+
+const radarLabels={"otc-unavailable":"المصدر غير متاح","otc-key-or-plan":"المفتاح أو الخطة غير متاحة",limit:"حد الطلبات","payout-low":"عائد منخفض","payout-unavailable":"العائد غير متحقق","otc-closed":"مغلق","otc-data-unavailable":"بيانات غير متاحة",waiting:"انتظار توافق","paper-copy":"تم اختيار فرصة",candidate:"فرصة غير مختارة",duplicate:"تم فحص الشمعة"};
+function renderRadar(){
+ if(!current||page!=="dashboard")return;
+ const active=current.history.find(t=>t.result==="pending"),now=Date.now(),radar=current.radar||{};
+ $("activeTrade").textContent=active?(active.symbol+" · "+(active.direction==="CALL"?"صعود":"هبوط")+" · "+(now<active.openedAt?"فرصة محاكاة مجدولة":now<active.expiresAt?"صفقة افتراضية قيد الاختبار":"بانتظار التسوية")):"لا توجد صفقة افتراضية مفتوحة";
+ $("radarTime").textContent=active?"الانتظار حتى "+shortDate(active.expiresAt)+" — لا فرص جديدة قبل التسوية":current.running?"جارٍ فحص الأصول بالتناوب":"الرادار متوقف";
+ $("radarList").replaceChildren(...current.settings.pairs.map(pair=>{const r=radar[pair],fresh=r&&now-r.observedAt<=60000;return row([[pair],[fresh&&r.payout!==null?r.payout+"%":"—"],[r?(fresh?(radarLabels[r.status]||"انتظار"):"البيانات قديمة"):"لم يُفحص بعد"],[r?shortDate(r.observedAt):"—"]]);}));
+}
+
+async function loadSession(){try{render(await api("/me"),true);return;}catch(e){if(e.status!==401&&e.status!==403){$("authError").textContent=e.message;return;}}try{renderAdmin(await api("/admin"));}catch{show("auth");}}
+function busy(on){requesting=on;$("start").disabled=on||Boolean(current?.running||current?.history.some(t=>t.result==="pending"));$("stop").disabled=on||!current?.running;}
+async function save(){const d=await api("/settings",config());dirty=false;render(d,true);$("settingsMessage").textContent="تم الحفظ";}
+$("settings").onsubmit=async e=>{e.preventDefault();if(requesting)return;busy(true);try{await save();}catch(e){$("settingsMessage").textContent=e.message;}finally{busy(false);}};
+$("start").onclick=async()=>{if(requesting||!$("settings").reportValidity())return;busy(true);try{if(dirty)await save();render(await api("/start",{}),true);}catch(e){$("notice").textContent=e.message;}finally{busy(false);}};
+$("stop").onclick=async()=>{busy(true);try{render(await api("/stop",{}));}catch(e){$("notice").textContent=e.message;}finally{busy(false);}};
+$("refresh").onclick=loadSession;
+function renderAdmin(members){show("admin");$("members").replaceChildren(...members.map(m=>{const tr=row([[m.id],[labels[m.status]||m.status,m.status==="approved"?"good":m.status==="rejected"?"bad":"pending"],[shortDate(m.createdAt)]]);const td=document.createElement("td");for(const [status,text] of [["approved","تفعيل"],["rejected","رفض / إلغاء"],["pending","تعليق"]]){const b=document.createElement("button");b.textContent=text;b.disabled=m.status===status;b.style.marginInlineEnd="5px";b.onclick=async()=>{b.disabled=true;try{renderAdmin(await api("/admin/activate",{id:m.id,status}));}catch(e){$("adminError").textContent=e.message;b.disabled=false;}};td.append(b);}tr.append(td);return tr;}));$("membersEmpty").hidden=members.length>0;}
+$("adminRefresh").onclick=async()=>{try{renderAdmin(await api("/admin"));}catch(e){$("adminError").textContent=e.message;}};
+setInterval(async()=>{if(requesting||document.hidden||!["dashboard","pending"].includes(page))return;try{render(await api("/me"));}catch(e){if(e.status===401)show("auth");}},5000);
+loadSession();

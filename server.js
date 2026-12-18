@@ -6,6 +6,7 @@ import { createScanBudget } from "./scan-budget.js";
 import { createAutoDemoCopy } from "./auto-demo-copy.js";
 import { createMarketFeed, MarketFeedError } from "./market-feed.js";
 import { createOTCFeed } from "./otc-feed.js";
+import { createMemberCopy, mountMemberCopy } from "./member-copy.js";
 import path from "node:path";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -34,7 +35,7 @@ const originalIndex = path.join(__dirname,"public","index.html");
 app.get(["/","/index.html"], (_req,res) => {
   const html = readFileSync(originalIndex,"utf8");
   res.set("Cache-Control","no-store");
-  res.type("html").send(html.replace("</body>","<script type=\"module\" src=\"/market-main.js?v=11\"></script></body>"));
+  res.type("html").send(html.replace("</body>","<script type=\"module\" src=\"/market-main.js?v=12\"></script></body>"));
 });
 app.use(express.static(path.join(__dirname, "public")));
 
@@ -103,16 +104,19 @@ app.get("/api/auto-scan", async (req,res) => {
     return res.status(400).json({error:"Unsupported pairs or interval."});
   }
   res.set("Cache-Control","no-store");
+  res.json({mode:"paper-only",results:await scanSymbols(symbols,interval,platform,req.query.sequential==="1")});
+});
+async function scanSymbols(symbols,interval,platform,sequential){
   let payouts={};
-  if(req.query.sequential==="1"&&symbols.some(s=>s.endsWith(" OTC"))){
+  if(sequential&&symbols.some(s=>s.endsWith(" OTC"))){
     try{payouts=await otcFeed.getPayouts(platform);}catch(error){
       const label=error.status===429?"limit":error.status===503?"otc-unavailable":[401,402,403].includes(error.status)?"otc-key-or-plan":"payout-unavailable";
-      return res.json({mode:"paper-only",results:symbols.map(symbol=>({symbol,error:label}))});
+      return symbols.map(symbol=>({symbol,error:label}));
     }
   }
   const results = await Promise.all(symbols.map(async symbol=>{
     try {
-      if(req.query.sequential==="1"){
+      if(sequential){
         if(!payouts[symbol])return {symbol,error:"payout-unavailable"};
         if(payouts[symbol].percent<85)return {symbol,error:"payout-low",payout:payouts[symbol]};
       }
@@ -122,8 +126,17 @@ app.get("/api/auto-scan", async (req,res) => {
       return {symbol,error: error.status===429?"limit":symbol.endsWith(" OTC")?(error.status===503?"otc-unavailable":[401,403].includes(error.status)?"otc-key-or-plan":error.status===409?"otc-closed":"otc-data-unavailable"):"market-data-unavailable"};
     }
   }));
-  res.json({mode:"paper-only",results});
+  return results;
+}
+
+const memberService=createMemberCopy({
+  file:process.env.BT5AB_MEMBERS_FILE||path.join(__dirname,".data","members.json"),
+  adminKey:process.env.BT5AB_ADMIN_KEY||"",
+  scan:(platform,symbols)=>scanSymbols(symbols,"1min",platform,true),
+  loadCandles:async(platform,symbol)=>closedCandles((await getCandles(symbol,"1min",200,platform)).values,"1min")
 });
+mountMemberCopy(app,{service:memberService});
+setInterval(()=>memberService.tickAll(),5000).unref();
 
 app.use((req, res) =>
   res.status(404).json({ error: "Route not found" })
