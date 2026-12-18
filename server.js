@@ -34,7 +34,7 @@ const originalIndex = path.join(__dirname,"public","index.html");
 app.get(["/","/index.html"], (_req,res) => {
   const html = readFileSync(originalIndex,"utf8");
   res.set("Cache-Control","no-store");
-  res.type("html").send(html.replace("</body>","<script type=\"module\" src=\"/market-main.js?v=8\"></script></body>"));
+  res.type("html").send(html.replace("</body>","<script type=\"module\" src=\"/market-main.js?v=9\"></script></body>"));
 });
 app.use(express.static(path.join(__dirname, "public")));
 
@@ -121,5 +121,6 @@ app.use((req, res) =>
 app.listen(PORT, "0.0.0.0", () =>
   console.log(`BT5AB server listening on port ${PORT}`)
 );
+
 
 

@@ -1,5 +1,6 @@
 // Paper-only: a fresh eligible closed candle can create one simulated opportunity.
 import {FOREX_PAIRS,PO_OTC_PAIRS,QX_REFERENCE_OTC} from "./pairs.js";
+import {previewAutobotSignal} from "./executor-preview.js";
 export const PAIRS = FOREX_PAIRS;
 export function selectedDirection(votes, names) {
   if (!Array.isArray(names) || !names.length || new Set(names).size!==names.length ||
@@ -31,7 +32,12 @@ export function createMarketAuto({clock=Date.now}={}) {
     const orders=(otc?[selectedPlatform]:["Pocket Option","Quotex"]).map(platform=>({
       platform, symbol, direction, durationSeconds:duration,
       openedAt:now, expiresAt:now+duration*1000, mode:"paper-only"}));
+    for(const order of orders){
+      const preview=previewAutobotSignal(order,data);
+      if(preview)order.executionPreview=preview;
+    }
     return {status:"paper-copy",orders};
   }};
 }
+
 

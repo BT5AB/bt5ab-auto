@@ -57,7 +57,9 @@ if(section) {
     market.addEventListener("change",refreshChart);
     const strategies=simplifyStrategies();
     const notice=document.createElement("p");notice.className="sub";notice.textContent="Forex: Twelve Data أو Yahoo Finance. OTC: مصدر OTCharts الخارجي، يتطلب مفتاحاً منفصلاً لكل منصة؛ حد الاختبار 5 طلبات يومياً إجمالاً. لن نستبدل أسعار OTC بأسعار Forex.";
-    controls.after(notice);
+    const executorStatus=document.createElement("p");executorStatus.className="sub";
+    executorStatus.textContent="ربط التنفيذ الخارجي: معاينة الصيغة فقط — بانتظار تطبيق الاستقبال على الكمبيوتر. لم يُرسل أي أمر.";
+    controls.after(notice,executorStatus);
     const status=document.createElement("p");status.className="sub";status.setAttribute("role","status");status.textContent="اختر من زوج إلى ثلاثة أزواج للبدء.";
     const results=document.createElement("div");const log=document.createElement("div");
     const summary=document.getElementById("signals"), total=document.getElementById("signalCount"), topStart=document.getElementById("startBtn");
@@ -116,6 +118,12 @@ if(section) {
             const label=document.createElement("div");const title=document.createElement("b");title.textContent=order.symbol;
             const detail=document.createElement("div");detail.className="sub";detail.textContent=order.platform+" · "+order.durationSeconds/60+" دقيقة · "+item.data.source+" · إشارة تحليلية فقط";
             label.append(title,detail);
+            if(order.executionPreview){
+              const preview=document.createElement("div");preview.className="sub";
+              const p=order.executionPreview.payload;
+              preview.textContent="معاينة الربط: "+p.symbol+" · "+p.action+" · "+p.expiry+" — غير مُرسل";
+              label.append(preview);
+            }
             const direction=document.createElement("b");direction.className=order.direction==="CALL"?"call":"put";direction.textContent=order.direction;
             entry.append(label,direction);log.prepend(entry);
             if(summary){if(signalCount===0)summary.replaceChildren();summary.prepend(entry.cloneNode(true));while(summary.children.length>60)summary.lastElementChild.remove();}
@@ -130,4 +138,5 @@ if(section) {
     }
   }
 }
+
 
