@@ -46,3 +46,14 @@ test("documented catalogue returns only current open matching payouts; shares qu
  await f.getPayouts(platform);assert.equal(calls,1);
  await assert.rejects(f.get(platform,"EUR/USD OTC","1min"),e=>e.status===429);
 });
+test("continuous manual session can exceed ten simulated opportunities without overlap; another session is independent",()=>{
+ now=Date.UTC(2026,11,18,12);
+ const a=createSequentialPaper({clock:()=>now,limit:Infinity}),b=createSequentialPaper({clock:()=>now,limit:Infinity});
+ for(let i=1;i<=11;i++){
+   assert.equal(a.scan([packet(symbols[0])],options).opened,i);
+   assert.equal(a.scan([packet(symbols[0])],options).state,"active");
+   now+=60000;
+ }
+ assert.equal(a.status().complete,false);assert.equal(b.status().opened,0);
+ assert.equal(b.scan([packet(symbols[1])],options).opened,1);
+});

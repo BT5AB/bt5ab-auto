@@ -5,7 +5,7 @@ import {mountChart,simplifyStrategies,renderMarketCandles} from "./chart-sync.js
 const heading=document.getElementById("copyCenter");
 const section=heading?.closest("section");
 if(section) {
-  const engine=createSequentialPaper();
+  const engine=createSequentialPaper({limit:Infinity});
   const controls=section.querySelector(".controls");
   const actions=section.querySelector(".actions");
   const start=actions?.querySelector(".primary"), stop=actions?.querySelector(".danger");
@@ -71,7 +71,7 @@ if(section) {
     const executorStatus=document.createElement("p");executorStatus.className="sub";
     executorStatus.textContent="ربط التنفيذ الخارجي: معاينة الصيغة فقط — بانتظار تطبيق الاستقبال على الكمبيوتر. لم يُرسل أي أمر.";
     controls.after(notice,executorStatus);
-    const status=document.createElement("p");status.className="sub";status.setAttribute("role","status");status.textContent="اختر من زوج إلى ثلاثة أزواج ومؤشرين على الأقل. اختبار متسلسل: 10 فرص افتراضية، 60 ثانية لكل فرصة، عائد 85% على الأقل (يفضل 90–92%).";
+    const status=document.createElement("p");status.className="sub";status.setAttribute("role","status");status.textContent="اختر من زوج إلى ثلاثة أزواج ومؤشرين على الأقل. اختبار متسلسل مستقل في هذا المتصفح: 60 ثانية لكل فرصة، عائد 85% على الأقل (يفضل 90–92%). التشغيل والإيقاف بيدك.";
     const results=document.createElement("div");const log=document.createElement("div");
     const summary=document.getElementById("signals"), total=document.getElementById("signalCount"), topStart=document.getElementById("startBtn");
     const engineState=document.getElementById("engineState"), engineHint=document.getElementById("engineHint");
@@ -107,12 +107,13 @@ if(section) {
       scan(generation,selected,interval.value,platform.value,enabled);
     };
     stop.onclick=stopScan;
-    start.textContent="بدء اختبار 10 فرص متسلسلة";
+    start.textContent="تشغيل الاختبار المتسلسل";
+    stop.textContent="إيقاف الاختبار";
     async function scan(v,selected,frame,selectedPlatform,enabled){
       if(!running||v!==generation)return;
-      if(engine.status().complete){stopScan();status.textContent="اكتمل اختبار 10 فرص افتراضية — لم تُنفذ صفقات على الوسيط.";return;}
       if(engine.status().active){timer=setTimeout(()=>scan(v,selected,frame,selectedPlatform,enabled),Math.max(1,engine.status().expiresAt-Date.now()));return;}
       status.textContent="جارٍ تحليل الأزواج المختارة…";
+      let nextDelay=60000;
       controller=new AbortController();const timeout=setTimeout(()=>controller.abort(),25000);
       try{
         const query=new URLSearchParams({symbols:selected.join(","),interval:frame,platform:selectedPlatform,sequential:"1"});
@@ -149,11 +150,10 @@ if(section) {
           }
         }
         while(log.children.length>60)log.lastElementChild.remove();
-        status.textContent=count?"فرصة افتراضية "+batch.opened+"/"+batch.limit+" — انتظار دقيقة قبل التالية":batch.state==="active"?"انتظار انتهاء الفرصة الحالية":"بانتظار توافق المؤشرات وعائد متحقق — لا تنفيذ على المنصة";
-        if(batch.state==="complete"){stopScan();status.textContent="اكتمل اختبار 10 فرص افتراضية — لم تُنفذ صفقات على الوسيط.";return;}
-        if(data.results.length&&data.results.every(x=>["otc-unavailable","otc-key-or-plan","limit"].includes(x.error))){stopScan();status.textContent="توقف التحليل: تحقق من مفتاح OTC أو الحد المجاني."; }
+        status.textContent=count?"فرصة افتراضية "+batch.opened+" — انتظار دقيقة قبل التالية":batch.state==="active"?"انتظار انتهاء الفرصة الحالية":"بانتظار توافق المؤشرات وعائد متحقق — لا تنفيذ على المنصة";
+        if(data.results.length&&data.results.every(x=>["otc-unavailable","otc-key-or-plan","limit"].includes(x.error))){nextDelay=300000;status.textContent="الاختبار مشغّل ولكن بانتظار مصدر البيانات أو الحصة المتاحة؛ لن تُنشأ فرص الآن. يمكنك الإيقاف يدوياً."; }
       }catch{if(running&&v===generation)status.textContent="تعذر جلب البيانات؛ لا توجد صفقات جديدة."}
-      finally{clearTimeout(timeout);if(running&&v===generation)timer=setTimeout(()=>scan(v,selected,frame,selectedPlatform,enabled),frame==="1min"?60000:300000);}
+      finally{clearTimeout(timeout);if(running&&v===generation)timer=setTimeout(()=>scan(v,selected,frame,selectedPlatform,enabled),nextDelay);}
     }
   }
 }
