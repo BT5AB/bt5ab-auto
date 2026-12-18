@@ -31,7 +31,7 @@ export function parseOTCCandles(payload,{platform,symbol,interval,now=Date.now()
  return {source:OTC_SOURCE,platform,venue:book.venue,values:verified.reverse(),stale:now-newest>seconds*1000};
 }
 export function createOTCFeed({keys={},fetchImpl=fetch,clock=Date.now,perDay=5,diagnostic=info=>console.info("OTCharts diagnostic",JSON.stringify(info))}={}){
- const budget=createScanBudget({clock,perMinute:3,perDay});
+ const budget=createScanBudget({clock,perMinute:4,perDay});
  const usageChecked=new Set();
  const configured=platform=>Object.hasOwn(OTC_BOOKS,platform)&&typeof keys[platform]==="string"&&keys[platform].startsWith("otc_live_")&&keys[platform].length>20;
  const options=platform=>({headers:{Authorization:"Bearer "+keys[platform],Accept:"application/json"},signal:AbortSignal.timeout(9000),redirect:"error"});
@@ -46,6 +46,29 @@ export function createOTCFeed({keys={},fetchImpl=fetch,clock=Date.now,perDay=5,d
    const books=Array.isArray(usage.books)?usage.books.filter(x=>["otc","quotex","iq","binodex","forex","po_live","quotex_live"].includes(x)):[];
    diagnostic({platform,usageHttpStatus:response.status,bookAllowed:books.includes(OTC_BOOKS[platform].venue),remaining:Number.isFinite(usage.requests?.remaining)?usage.requests.remaining:null});
   }catch{diagnostic({platform,usageNetworkError:true});}
+ }
+ // A fresh catalogue is the documented payout source; it shares the candle quota.
+ async function getPayouts(platform){
+  if(!configured(platform))throw err(503,"OTC data key not configured.");
+  const book=OTC_BOOKS[platform];
+  return budget("payouts:"+platform,async()=>{
+   const url=new URL("https://otcharts.com/v1/symbols");
+   url.search=new URLSearchParams({venue:book.venue});
+   const res=await fetchImpl(url,options(platform));
+   if(!res.ok){await checkUsage(platform);throw err([401,402,403,429].includes(res.status)?res.status:502,"OTC payout catalogue unavailable.");}
+   const data=await res.json();
+   if(data?.venue!==book.venue||!Array.isArray(data.symbols))throw err(502,"Wrong OTC payout catalogue.");
+   const observedAt=clock(), payouts={};
+   for(const symbol of book.pairs){
+    const code=symbol.replace("/","").replace(" OTC","_otc");
+    const matches=data.symbols.filter(x=>x.symbol===code);
+    if(matches.length!==1)continue;
+    const row=matches[0];
+    if(row.open!==true||row.isOtc!==true||!Number.isFinite(row.payout)||row.payout<0||row.payout>100)continue;
+    payouts[symbol]={source:OTC_SOURCE,platform,symbol,percent:row.payout,open:true,observedAt};
+   }
+   return payouts;
+  });
  }
  async function get(platform,symbol,interval,size=200){
   const {book,code}=otcInstrument(platform,symbol);
@@ -69,6 +92,6 @@ export function createOTCFeed({keys={},fetchImpl=fetch,clock=Date.now,perDay=5,d
    catch(error){diagnostic({platform,symbol,interval,candleHttpStatus:res.status,validationStatus:error instanceof MarketFeedError?error.status:502});throw error;}
   });
  }
- return {get,configured,perDay};
+ return {get,getPayouts,configured,perDay};
 }
 

@@ -1,11 +1,11 @@
 import {ALL_PAIRS,FOREX_PAIRS,PO_OTC_PAIRS,QX_REFERENCE_OTC} from "./pairs.js";
-import {createMarketAuto} from "./market-auto.js";
+import {createSequentialPaper} from "./sequential-paper.js";
 import {mountChart,simplifyStrategies,renderMarketCandles} from "./chart-sync.js";
 
 const heading=document.getElementById("copyCenter");
 const section=heading?.closest("section");
 if(section) {
-  const engine=createMarketAuto();
+  const engine=createSequentialPaper();
   const controls=section.querySelector(".controls");
   const actions=section.querySelector(".actions");
   const start=actions?.querySelector(".primary"), stop=actions?.querySelector(".danger");
@@ -42,8 +42,8 @@ if(section) {
     platform.addEventListener("change",()=>choices.forEach(fill));
     market.addEventListener("change",()=>choices.forEach(fill));
     const interval=document.createElement("select");interval.id="bt5abDuration";
-    interval.add(new Option("1 دقيقة","1min"));interval.add(new Option("5 دقائق","5min"));
-    interval.value="5min";field("مدة الصفقة الافتراضية",interval);
+    interval.add(new Option("1 دقيقة","1min"));
+    interval.value="1min";field("مدة الاختبار الافتراضي",interval);
     function disableDuplicates(){
       for(const select of choices){
         const other=new Set(choices.filter(x=>x!==select).map(x=>x.value).filter(Boolean));
@@ -53,6 +53,17 @@ if(section) {
     choices.forEach(select=>select.addEventListener("change",disableDuplicates));
     platform.addEventListener("change",disableDuplicates);
     market.addEventListener("change",disableDuplicates);
+    // Preserve only valid user-selected controls in this browser.
+    try{
+      const saved=JSON.parse(localStorage.getItem("bt5ab-selection-v1")||"null");
+      if(saved){
+        if(["Pocket Option","Quotex"].includes(saved.platform))platform.value=saved.platform;
+        if(["otc","forex"].includes(saved.market))market.value=saved.market;
+        choices.forEach((select,i)=>{fill(select);select.value=availablePairs().includes(saved.pairs?.[i])?saved.pairs[i]:"";});
+      }
+    }catch{}
+    const saveSelection=()=>{try{localStorage.setItem("bt5ab-selection-v1",JSON.stringify({platform:platform.value,market:market.value,pairs:choices.map(s=>s.value),interval:interval.value}));}catch{}};
+    [platform,market,...choices,interval].forEach(x=>x.addEventListener("change",saveSelection));
     disableDuplicates();const refreshChart=mountChart({platform,choices,interval});
     market.addEventListener("change",refreshChart);
     const strategies=simplifyStrategies();
@@ -60,7 +71,7 @@ if(section) {
     const executorStatus=document.createElement("p");executorStatus.className="sub";
     executorStatus.textContent="ربط التنفيذ الخارجي: معاينة الصيغة فقط — بانتظار تطبيق الاستقبال على الكمبيوتر. لم يُرسل أي أمر.";
     controls.after(notice,executorStatus);
-    const status=document.createElement("p");status.className="sub";status.setAttribute("role","status");status.textContent="اختر من زوج إلى ثلاثة أزواج للبدء.";
+    const status=document.createElement("p");status.className="sub";status.setAttribute("role","status");status.textContent="اختر من زوج إلى ثلاثة أزواج ومؤشرين على الأقل. اختبار متسلسل: 10 فرص افتراضية، 60 ثانية لكل فرصة، عائد 85% على الأقل (يفضل 90–92%).";
     const results=document.createElement("div");const log=document.createElement("div");
     const summary=document.getElementById("signals"), total=document.getElementById("signalCount"), topStart=document.getElementById("startBtn");
     const engineState=document.getElementById("engineState"), engineHint=document.getElementById("engineHint");
@@ -88,18 +99,23 @@ if(section) {
         status.textContent="اختر زوجاً واحداً على الأقل دون تكرار.";return;
       }
       if(running)return;
-      const enabled=strategies.selected();if(!enabled.length){status.textContent="اختر مؤشراً واحداً على الأقل.";return;}
+      const enabled=strategies.selected();if(enabled.length<2){status.textContent="اختر مؤشرين على الأقل للتحقق من التوافق.";return;}
+      if(!engine.reset()){status.textContent="انتظر انتهاء الفرصة الافتراضية الحالية.";return;}
+      if(market.value!=="otc"){status.textContent="العائد الخاص بالوسيط غير متوفر لبيانات Forex العامة؛ اختر OTC للاختبار المتسلسل.";return;}
+      saveSelection();
       running=true;generation++;setEngine(true);fields.forEach(x=>x.disabled=true);strategies.setDisabled(true);start.disabled=true;stop.disabled=false;
       scan(generation,selected,interval.value,platform.value,enabled);
     };
     stop.onclick=stopScan;
-    start.textContent="تشغيل الإشارات التلقائية";
+    start.textContent="بدء اختبار 10 فرص متسلسلة";
     async function scan(v,selected,frame,selectedPlatform,enabled){
       if(!running||v!==generation)return;
+      if(engine.status().complete){stopScan();status.textContent="اكتمل اختبار 10 فرص افتراضية — لم تُنفذ صفقات على الوسيط.";return;}
+      if(engine.status().active){timer=setTimeout(()=>scan(v,selected,frame,selectedPlatform,enabled),Math.max(1,engine.status().expiresAt-Date.now()));return;}
       status.textContent="جارٍ تحليل الأزواج المختارة…";
       controller=new AbortController();const timeout=setTimeout(()=>controller.abort(),25000);
       try{
-        const query=new URLSearchParams({symbols:selected.join(","),interval:frame,platform:selectedPlatform});
+        const query=new URLSearchParams({symbols:selected.join(","),interval:frame,platform:selectedPlatform,sequential:"1"});
         const response=await fetch("/api/auto-scan?"+query,{signal:controller.signal,cache:"no-store"});
         if(!response.ok)throw Error("scan");
         const data=await response.json();if(!running||v!==generation)return;
@@ -108,15 +124,17 @@ if(section) {
         const chartPacket=data.results.find(x=>x.symbol===chartPair)?.data;
         if(chartPacket)renderMarketCandles(chartPacket);
         let count=0;
-        for(const item of data.results){
-          const result=item.error?{status:item.error}:engine.evaluate(item.data,item.symbol,frame,enabled,selectedPlatform);
+        const batch=engine.scan(data.results,{symbols:selected,strategies:enabled,platform:selectedPlatform,interval:frame});
+        for(const item of data.results.filter(x=>selected.includes(x.symbol))){
+          const record=batch.results.find(x=>x.symbol===item.symbol);
+          const result={status:record?.status||batch.state,orders:batch.order?.symbol===item.symbol?[batch.order]:[]};
           const row=document.createElement("div");row.className="log";
-          const labels={"otc-unavailable":"مفتاح OTC غير مهيأ","otc-key-or-plan":"المفتاح أو الخطة لا يدعمان الزوج","otc-closed":"الزوج مغلق","otc-data-unavailable":"بيانات OTC غير متاحة أو غير مكتملة","market-data-unavailable":"بيانات غير متاحة",limit:"حد طلبات البيانات",waiting:"انتظار إشارة",duplicate:"الشمعة مفحوصة سابقاً","paper-copy":"إشارة افتراضية من التحليل"};
+          const labels={"otc-unavailable":"مفتاح OTC غير مهيأ","otc-key-or-plan":"المفتاح أو الخطة لا يدعمان الزوج","otc-closed":"الزوج مغلق","otc-data-unavailable":"بيانات OTC غير متاحة أو غير مكتملة","market-data-unavailable":"بيانات غير متاحة",limit:"حد طلبات البيانات","payout-low":"العائد أقل من 85%","payout-unavailable":"العائد الحالي غير متحقق",candidate:"فرصة لم تُنتخب",active:"انتظار انتهاء الفرصة الحالية",complete:"اكتمل الاختبار",waiting:"انتظار إشارة",duplicate:"الشمعة مفحوصة سابقاً","paper-copy":"إشارة افتراضية من التحليل"};
           row.textContent=item.symbol+" — "+(labels[result.status]||"غير متحقق")+(item.data?.source?" · "+item.data.source:"");results.append(row);
           for(const order of (result.orders||[]).filter(o=>o.platform===selectedPlatform)){
             const entry=document.createElement("div");entry.className="signal";
             const label=document.createElement("div");const title=document.createElement("b");title.textContent=order.symbol;
-            const detail=document.createElement("div");detail.className="sub";detail.textContent=order.platform+" · "+order.durationSeconds/60+" دقيقة · "+item.data.source+" · إشارة تحليلية فقط";
+            const detail=document.createElement("div");detail.className="sub";detail.textContent=order.platform+" · "+order.durationSeconds/60+" دقيقة · عائد "+order.payoutPercent+"% · توافق "+order.aligned+"/"+order.indicators+" · "+item.data.source+" · فرصة افتراضية فقط";
             label.append(title,detail);
             if(order.executionPreview){
               const preview=document.createElement("div");preview.className="sub";
@@ -131,8 +149,9 @@ if(section) {
           }
         }
         while(log.children.length>60)log.lastElementChild.remove();
-        status.textContent=count?"تم إصدار "+count+" إشارات تحليلية":"بانتظار إشارة جديدة — لا تنفيذ على المنصة";
-        if(data.results.every(x=>["otc-unavailable","otc-key-or-plan","limit"].includes(x.error))){stopScan();status.textContent="توقف التحليل: تحقق من مفتاح OTC أو الحد المجاني."; }
+        status.textContent=count?"فرصة افتراضية "+batch.opened+"/"+batch.limit+" — انتظار دقيقة قبل التالية":batch.state==="active"?"انتظار انتهاء الفرصة الحالية":"بانتظار توافق المؤشرات وعائد متحقق — لا تنفيذ على المنصة";
+        if(batch.state==="complete"){stopScan();status.textContent="اكتمل اختبار 10 فرص افتراضية — لم تُنفذ صفقات على الوسيط.";return;}
+        if(data.results.length&&data.results.every(x=>["otc-unavailable","otc-key-or-plan","limit"].includes(x.error))){stopScan();status.textContent="توقف التحليل: تحقق من مفتاح OTC أو الحد المجاني."; }
       }catch{if(running&&v===generation)status.textContent="تعذر جلب البيانات؛ لا توجد صفقات جديدة."}
       finally{clearTimeout(timeout);if(running&&v===generation)timer=setTimeout(()=>scan(v,selected,frame,selectedPlatform,enabled),frame==="1min"?60000:300000);}
     }

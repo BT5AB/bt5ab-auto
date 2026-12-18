@@ -34,7 +34,7 @@ const originalIndex = path.join(__dirname,"public","index.html");
 app.get(["/","/index.html"], (_req,res) => {
   const html = readFileSync(originalIndex,"utf8");
   res.set("Cache-Control","no-store");
-  res.type("html").send(html.replace("</body>","<script type=\"module\" src=\"/market-main.js?v=9\"></script></body>"));
+  res.type("html").send(html.replace("</body>","<script type=\"module\" src=\"/market-main.js?v=10\"></script></body>"));
 });
 app.use(express.static(path.join(__dirname, "public")));
 
@@ -103,10 +103,21 @@ app.get("/api/auto-scan", async (req,res) => {
     return res.status(400).json({error:"Unsupported pairs or interval."});
   }
   res.set("Cache-Control","no-store");
+  let payouts={};
+  if(req.query.sequential==="1"&&symbols.some(s=>s.endsWith(" OTC"))){
+    try{payouts=await otcFeed.getPayouts(platform);}catch(error){
+      const label=error.status===429?"limit":error.status===503?"otc-unavailable":[401,402,403].includes(error.status)?"otc-key-or-plan":"payout-unavailable";
+      return res.json({mode:"paper-only",results:symbols.map(symbol=>({symbol,error:label}))});
+    }
+  }
   const results = await Promise.all(symbols.map(async symbol=>{
     try {
+      if(req.query.sequential==="1"){
+        if(!payouts[symbol])return {symbol,error:"payout-unavailable"};
+        if(payouts[symbol].percent<85)return {symbol,error:"payout-low",payout:payouts[symbol]};
+      }
       const data = await scanBudget((symbol.endsWith(" OTC")?platform:"forex")+":"+symbol+":"+interval,()=>analyzeSymbol(symbol,interval,platform));
-      return {symbol,data};
+      return {symbol,data,...(payouts[symbol]?{payout:payouts[symbol]}:{})};
     } catch(error) {
       return {symbol,error: error.status===429?"limit":symbol.endsWith(" OTC")?(error.status===503?"otc-unavailable":[401,403].includes(error.status)?"otc-key-or-plan":error.status===409?"otc-closed":"otc-data-unavailable"):"market-data-unavailable"};
     }
