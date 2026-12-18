@@ -33,7 +33,7 @@ const originalIndex = path.join(__dirname,"public","index.html");
 app.get(["/","/index.html"], (_req,res) => {
   const html = readFileSync(originalIndex,"utf8");
   res.set("Cache-Control","no-store");
-  res.type("html").send(html.replace("</body>","<script type=\"module\" src=\"/market-main.js?v=6\"></script></body>"));
+  res.type("html").send(html.replace("</body>","<script type=\"module\" src=\"/market-main.js?v=7\"></script></body>"));
 });
 app.use(express.static(path.join(__dirname, "public")));
 
@@ -73,7 +73,7 @@ async function analyzeSymbol(symbol, interval) {
   const age = Date.now() - (Date.parse(candles.at(-1).datetime.replace(" ", "T") + "Z") + intervalMs);
   const stale = packet.stale || age > intervalMs;
   if (stale) { analysis.direction = "WAIT"; analysis.reasons.push("Market data is stale"); }
-  return {source:packet.source, symbol, interval, lastCandle:candles.at(-1), analysis, timezone:"UTC", stale};
+  return {source:packet.source, symbol, interval, lastCandle:candles.at(-1), candles:candles.slice(-60), analysis, timezone:"UTC", stale};
 }
 app.get("/api/analyze", async (req, res) => {
   try {

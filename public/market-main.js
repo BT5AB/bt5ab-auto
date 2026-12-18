@@ -1,6 +1,6 @@
 import {ALL_PAIRS,FOREX_PAIRS,PO_OTC_PAIRS,QX_REFERENCE_OTC} from "./pairs.js";
 import {createMarketAuto} from "./market-auto.js";
-import {mountChart,simplifyStrategies} from "./chart-sync.js";
+import {mountChart,simplifyStrategies,renderMarketCandles} from "./chart-sync.js";
 
 const heading=document.getElementById("copyCenter");
 const section=heading?.closest("section");
@@ -60,6 +60,15 @@ if(section) {
     controls.after(notice);
     const status=document.createElement("p");status.className="sub";status.setAttribute("role","status");status.textContent="اختر من زوج إلى ثلاثة أزواج للبدء.";
     const results=document.createElement("div");const log=document.createElement("div");
+    const summary=document.getElementById("signals"), total=document.getElementById("signalCount"), topStart=document.getElementById("startBtn");
+    const engineState=document.getElementById("engineState"), engineHint=document.getElementById("engineHint");
+    let signalCount=0;
+    function updateTotal(){if(total){total.textContent=String(signalCount).padStart(2,"0");const em=total.parentElement?.querySelector("em");if(em)em.textContent="إشارات هذه الجلسة";}}
+    updateTotal();
+    function setEngine(on){if(engineState)engineState.textContent=on?"قيد التحليل":"متوقف";if(engineHint)engineHint.textContent=on?"بيانات Forex العامة":"جاهز للتحليل";if(topStart)topStart.textContent=on?"■ إيقاف التحليل":"▶ تحليل السوق الآن";}
+    if(topStart){topStart.removeAttribute("onclick");topStart.onclick=()=>{if(running)stopScan();else start.click();section.scrollIntoView({behavior:"smooth",block:"start"});};}
+    const clear=summary?.parentElement?.querySelector("button");
+    if(clear){clear.removeAttribute("onclick");clear.onclick=()=>{summary.replaceChildren();log.replaceChildren();signalCount=0;updateTotal();};}
     actions.after(status,results,log);
     const source=section.querySelector(".brokers .broker");
     if(source){source.querySelector("strong").textContent="BT5AB — مصدر الإشارات";source.querySelector("small").textContent="تحليل Forex من Twelve Data أو Yahoo Finance";}
@@ -67,7 +76,7 @@ if(section) {
     let generation=0,running=false,timer,controller;
     const fields=[platform,market,...choices,interval];
     function stopScan(){
-      running=false;generation++;clearTimeout(timer);controller?.abort();
+      running=false;generation++;clearTimeout(timer);controller?.abort();setEngine(false);
       fields.forEach(x=>x.disabled=false);strategies.setDisabled(false);start.disabled=false;stop.disabled=true;
       status.textContent="الإشارات التلقائية متوقفة.";
     }
@@ -78,7 +87,7 @@ if(section) {
       }
       if(running)return;
       const enabled=strategies.selected();if(!enabled.length){status.textContent="اختر مؤشراً واحداً على الأقل.";return;}
-      running=true;generation++;fields.forEach(x=>x.disabled=true);strategies.setDisabled(true);start.disabled=true;stop.disabled=false;
+      running=true;generation++;setEngine(true);fields.forEach(x=>x.disabled=true);strategies.setDisabled(true);start.disabled=true;stop.disabled=false;
       scan(generation,selected,interval.value,platform.value,enabled);
     };
     stop.onclick=stopScan;
@@ -93,6 +102,9 @@ if(section) {
         if(!response.ok)throw Error("scan");
         const data=await response.json();if(!running||v!==generation)return;
         results.replaceChildren();
+        const chartPair=document.getElementById("pair")?.value||selected[0];
+        const chartPacket=data.results.find(x=>x.symbol===chartPair)?.data;
+        if(chartPacket)renderMarketCandles(chartPacket);
         let count=0;
         for(const item of data.results){
           const result=item.error?{status:item.error}:engine.evaluate(item.data,item.symbol,frame,enabled);
@@ -105,7 +117,9 @@ if(section) {
             const detail=document.createElement("div");detail.className="sub";detail.textContent=order.platform+" · "+order.durationSeconds/60+" دقيقة · "+item.data.source+" · إشارة تحليلية فقط";
             label.append(title,detail);
             const direction=document.createElement("b");direction.className=order.direction==="CALL"?"call":"put";direction.textContent=order.direction;
-            entry.append(label,direction);log.prepend(entry);count++;
+            entry.append(label,direction);log.prepend(entry);
+            if(summary){if(signalCount===0)summary.replaceChildren();summary.prepend(entry.cloneNode(true));while(summary.children.length>60)summary.lastElementChild.remove();}
+            signalCount++;updateTotal();count++;
           }
         }
         while(log.children.length>60)log.lastElementChild.remove();

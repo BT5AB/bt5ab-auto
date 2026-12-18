@@ -35,6 +35,7 @@ export function mountChart({platform,choices,interval}) {
   actions.append(link);frameBox.after(caption,actions);
   let active=choices.find(s=>s.value)||null;
   function refresh(){
+    frameBox.querySelector("#bt5abDataChart")?.remove();frame.style.display="";
     if(!active?.value)active=choices.find(s=>s.value)||null;
     const pair=active?.value||"";
     const model=chartModel(platform.value,pair,interval.value);
@@ -96,4 +97,31 @@ export function simplifyStrategies(){
   }
   sync();
   return {selected,setDisabled(disabled){for(const label of labels)label.querySelector("input").disabled=disabled;}};
+}
+
+export function renderMarketCandles(data){
+  const box=document.getElementById("chartFrame"), frame=document.getElementById("tvChart");
+  if(!box||!frame||!Array.isArray(data?.candles)||data.candles.length<2)return;
+  const rows=data.candles.filter(c=>[c.open,c.high,c.low,c.close].every(Number.isFinite));
+  if(rows.length<2)return;
+  box.querySelector("#bt5abDataChart")?.remove();
+  const canvas=document.createElement("canvas");canvas.id="bt5abDataChart";
+  canvas.setAttribute("role","img");canvas.setAttribute("aria-label",data.symbol+" - "+data.source+" - closed candles");
+  canvas.style.cssText="display:block;width:100%;height:320px;background:#0b1118";
+  box.append(canvas);box.style.display="block";frame.style.display="none";
+  const w=Math.max(300,box.clientWidth),h=320,dpr=Math.min(2,window.devicePixelRatio||1);
+  canvas.width=w*dpr;canvas.height=h*dpr;
+  const ctx=canvas.getContext("2d");ctx.scale(dpr,dpr);
+  const lo=Math.min(...rows.map(c=>c.low)),hi=Math.max(...rows.map(c=>c.high));
+  const span=hi-lo||Math.max(hi*.0001,.000001);
+  const left=10,right=70,top=46,bottom=34,pw=w-left-right,ph=h-top-bottom;
+  const y=x=>top+(hi-x)/span*ph;
+  ctx.fillStyle="#dce7f5";ctx.font="13px sans-serif";ctx.fillText(data.symbol+" · "+data.interval+" · "+data.source+(data.stale?" · STALE":""),10,21);
+  ctx.strokeStyle="#283442";ctx.fillStyle="#aab9cb";ctx.font="11px sans-serif";
+  for(let i=0;i<=4;i++){const v=lo+span*i/4, yy=y(v);ctx.beginPath();ctx.moveTo(left,yy);ctx.lineTo(w-right,yy);ctx.stroke();ctx.fillText(v.toFixed(hi>20?3:5),w-right+4,yy+4);}
+  const dx=pw/rows.length;
+  rows.forEach((c,i)=>{const x=left+(i+.5)*dx, color=c.close>=c.open?"#32d799":"#f06b71";ctx.strokeStyle=color;ctx.fillStyle=color;ctx.beginPath();ctx.moveTo(x,y(c.high));ctx.lineTo(x,y(c.low));ctx.stroke();ctx.fillRect(x-dx*.3,Math.min(y(c.open),y(c.close)),Math.max(1,dx*.6),Math.max(1,Math.abs(y(c.open)-y(c.close))));});
+  ctx.fillStyle="#aab9cb";ctx.fillText(rows.at(0).datetime.slice(11,16)+" UTC",left,h-10);ctx.fillText(rows.at(-1).datetime.slice(11,16)+" UTC",w-right-55,h-10);
+  const caption=box.nextElementSibling;
+  if(caption?.tagName==="P")caption.textContent=data.source+" · "+data.symbol+" · شموع مغلقة من مصدر التحليل، ليست أسعار الوسيط"+(data.stale?" · البيانات قديمة":"");
 }
