@@ -30,9 +30,23 @@ export function parseOTCCandles(payload,{platform,symbol,interval,now=Date.now()
  const newest=Date.parse(verified.at(-1).datetime.replace(" ","T")+"Z")+seconds*1000;
  return {source:OTC_SOURCE,platform,venue:book.venue,values:verified.reverse(),stale:now-newest>seconds*1000};
 }
-export function createOTCFeed({keys={},fetchImpl=fetch,clock=Date.now,perDay=5}={}){
+export function createOTCFeed({keys={},fetchImpl=fetch,clock=Date.now,perDay=5,diagnostic=info=>console.info("OTCharts diagnostic",JSON.stringify(info))}={}){
  const budget=createScanBudget({clock,perMinute:3,perDay});
+ const usageChecked=new Set();
  const configured=platform=>Object.hasOwn(OTC_BOOKS,platform)&&typeof keys[platform]==="string"&&keys[platform].startsWith("otc_live_")&&keys[platform].length>20;
+ const options=platform=>({headers:{Authorization:"Bearer "+keys[platform],Accept:"application/json"},signal:AbortSignal.timeout(9000),redirect:"error"});
+ // Usage is quota-free; run once per configured platform on failure, log only safe fields.
+ async function checkUsage(platform){
+  if(usageChecked.has(platform))return;
+  usageChecked.add(platform);
+  try{
+   const response=await fetchImpl(new URL("https://otcharts.com/v1/usage"),options(platform));
+   if(!response.ok){diagnostic({platform,usageHttpStatus:response.status});return;}
+   const usage=await response.json();
+   const books=Array.isArray(usage.books)?usage.books.filter(x=>["otc","quotex","iq","binodex","forex","po_live","quotex_live"].includes(x)):[];
+   diagnostic({platform,usageHttpStatus:response.status,bookAllowed:books.includes(OTC_BOOKS[platform].venue),remaining:Number.isFinite(usage.requests?.remaining)?usage.requests.remaining:null});
+  }catch{diagnostic({platform,usageNetworkError:true});}
+ }
  async function get(platform,symbol,interval,size=200){
   const {book,code}=otcInstrument(platform,symbol);
   if(!["1min","5min"].includes(interval)||!Number.isInteger(size)||size<10||size>500)throw err(400,"Invalid interval or size.");
@@ -40,11 +54,21 @@ export function createOTCFeed({keys={},fetchImpl=fetch,clock=Date.now,perDay=5}=
   // All public routes share a small daily budget; never send a key to the browser.
   return budget([platform,symbol,interval,size].join(":"),async()=>{
    const url=new URL("https://otcharts.com/v1/candles");
-   url.search=new URLSearchParams({venue:book.venue,symbol:code,tf:String(parseInt(interval)*60),limit:String(Math.min(size+1,500))});
-   const res=await fetchImpl(url,{headers:{Authorization:"Bearer "+keys[platform],Accept:"application/json"},signal:AbortSignal.timeout(9000),redirect:"error"});
-   if(!res.ok)throw err([401,403,404,429].includes(res.status)?res.status:502,"OTCharts feed not available for this key or instrument.");
-   return parseOTCCandles(await res.json(),{platform,symbol,interval,now:clock(),size});
+   // The provided sample uses timeframe=1m, and the documented default is 60s.
+   // For five minutes use the documented explicit tf=300.
+   url.search=new URLSearchParams({venue:book.venue,symbol:code,...(interval==="1min"?{timeframe:"1m"}:{tf:"300"}),limit:String(Math.min(size+1,500))});
+   let res;
+   try{res=await fetchImpl(url,options(platform));}
+   catch{diagnostic({platform,symbol,interval,networkError:true});await checkUsage(platform);throw err(502,"OTCharts network request failed.");}
+   if(!res.ok){
+    diagnostic({platform,symbol,interval,candleHttpStatus:res.status});
+    await checkUsage(platform);
+    throw err([401,403,404,429].includes(res.status)?res.status:502,"OTCharts candle HTTP "+res.status+".");
+   }
+   try{return parseOTCCandles(await res.json(),{platform,symbol,interval,now:clock(),size});}
+   catch(error){diagnostic({platform,symbol,interval,candleHttpStatus:res.status,validationStatus:error instanceof MarketFeedError?error.status:502});throw error;}
   });
  }
  return {get,configured,perDay};
 }
+

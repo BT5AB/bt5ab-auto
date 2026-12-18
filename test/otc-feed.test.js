@@ -24,7 +24,7 @@ test("No key means no network and no fictitious OTC feed",async()=>{
 });
 test("Read-only quote request is segregated by venue and shares test quota",async()=>{
  let calls=0;const f=createOTCFeed({keys:{"Pocket Option":"otc_live_fixture_pocket_key","Quotex":"otc_live_fixture_quotex_key"},clock:()=>now,perDay:2,fetchImpl:async(url,options)=>{
-  calls++;assert.equal(url.hostname,"otcharts.com");assert.equal(url.pathname,"/v1/candles");assert.match(options.headers.Authorization,/^Bearer otc_live_/);
+  calls++;assert.equal(url.hostname,"otcharts.com");assert.equal(url.pathname,"/v1/candles");assert.match(options.headers.Authorization,/^Bearer otc_live_/);assert.equal(url.searchParams.get("timeframe"),"1m");
   return {ok:true,json:async()=>fixture(url.searchParams.get("venue")==="otc"?"Pocket Option":"Quotex")};
  }});
  await Promise.all([f.get("Pocket Option",symbol,"1min"),f.get("Pocket Option",symbol,"1min")]);assert.equal(calls,1);
@@ -40,4 +40,15 @@ test("same instrument never copies a Pocket Option OTC signal to Quotex",()=>{
  assert.equal(signal.orders.length,1);assert.equal(signal.orders[0].platform,"Pocket Option");assert.equal(signal.orders[0].mode,"paper-only");
  assert.equal(engine.evaluate(data,symbol,"1min",undefined,"Pocket Option").status,"duplicate");
  assert.equal(engine.evaluate({...data,platform:"Quotex",venue:"quotex"},symbol,"1min",undefined,"Quotex").orders[0].platform,"Quotex");
+});
+
+
+test("Diagnostic checks actual entitlement without exposing secret or spending a candle request",async()=>{
+ const messages=[];let usageCalls=0;const f=createOTCFeed({keys:{"Pocket Option":"otc_live_fixture_pocket_key"},clock:()=>now,diagnostic:x=>messages.push(x),fetchImpl:async(url)=>{
+  if(url.pathname==="/v1/usage"){usageCalls++;return {ok:true,status:200,json:async()=>({books:["otc"],requests:{remaining:198},secret:"do not log"})};}
+  return {ok:false,status:502};
+ }});
+ for(let i=0;i<2;i++)await assert.rejects(()=>f.get("Pocket Option",symbol,"1min"),e=>e.status===502&&e.message.includes("HTTP 502"));
+ assert.equal(usageCalls,1);assert.deepEqual(messages[1],{platform:"Pocket Option",usageHttpStatus:200,bookAllowed:true,remaining:198});
+ assert.ok(!JSON.stringify(messages).includes("secret"));
 });
