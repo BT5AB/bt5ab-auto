@@ -13,7 +13,7 @@ export function createMarketAuto({clock=Date.now}={}) {
   return {evaluate(data, symbol, interval, strategies) {
     const now=clock(), duration=interval==="1min"?60:interval==="5min"?300:0;
     if (!duration || !PAIRS.includes(symbol) || data?.symbol!==symbol ||
-        data.interval!==interval || data.source!=="Twelve Data" ||
+        data.interval!==interval || !["Twelve Data","Yahoo Finance"].includes(data.source) ||
         data.timezone!=="UTC" || data.stale!==false) return {status:"waiting"};
     const stamp=data.lastCandle?.datetime;
     if (typeof stamp!=="string" || !/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(stamp))
