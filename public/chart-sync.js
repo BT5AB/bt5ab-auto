@@ -46,7 +46,7 @@ export function mountChart({platform,choices,interval}) {
       if(frame.getAttribute("src")!==model.chartUrl)frame.src=model.chartUrl;
     }else{
       frameBox.style.display="none";frame.src="about:blank";
-      unavailable.style.display="flex";unavailable.textContent=pair?pair+" — شارت "+model.name+" غير متصل":"اختر زوجاً من قسم النسخ لعرض الشارت";
+      unavailable.style.display="flex";unavailable.textContent=pair?pair+" — شارت "+model.name+" — بانتظار شموع OTC عبر OTCharts":"اختر زوجاً من قسم النسخ لعرض الشارت";
     }
     const oldPair=document.getElementById("pair");
     if(oldPair){
@@ -123,5 +123,5 @@ export function renderMarketCandles(data){
   rows.forEach((c,i)=>{const x=left+(i+.5)*dx, color=c.close>=c.open?"#32d799":"#f06b71";ctx.strokeStyle=color;ctx.fillStyle=color;ctx.beginPath();ctx.moveTo(x,y(c.high));ctx.lineTo(x,y(c.low));ctx.stroke();ctx.fillRect(x-dx*.3,Math.min(y(c.open),y(c.close)),Math.max(1,dx*.6),Math.max(1,Math.abs(y(c.open)-y(c.close))));});
   ctx.fillStyle="#aab9cb";ctx.fillText(rows.at(0).datetime.slice(11,16)+" UTC",left,h-10);ctx.fillText(rows.at(-1).datetime.slice(11,16)+" UTC",w-right-55,h-10);
   const caption=box.nextElementSibling;
-  if(caption?.tagName==="P")caption.textContent=data.source+" · "+data.symbol+" · شموع مغلقة من مصدر التحليل، ليست أسعار الوسيط"+(data.stale?" · البيانات قديمة":"");
+  if(caption?.tagName==="P")caption.textContent=data.source+" · "+data.symbol+" · "+(data.platform?data.platform+" — مصدر خارجي غير رسمي":"أسعار Forex العامة، ليست أسعار الوسيط")+(data.stale?" · البيانات قديمة":"");
 }

@@ -5,6 +5,7 @@ import { ALL_PAIRS } from "./public/pairs.js";
 import { createScanBudget } from "./scan-budget.js";
 import { createAutoDemoCopy } from "./auto-demo-copy.js";
 import { createMarketFeed, MarketFeedError } from "./market-feed.js";
+import { createOTCFeed } from "./otc-feed.js";
 import path from "node:path";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -33,56 +34,60 @@ const originalIndex = path.join(__dirname,"public","index.html");
 app.get(["/","/index.html"], (_req,res) => {
   const html = readFileSync(originalIndex,"utf8");
   res.set("Cache-Control","no-store");
-  res.type("html").send(html.replace("</body>","<script type=\"module\" src=\"/market-main.js?v=7\"></script></body>"));
+  res.type("html").send(html.replace("</body>","<script type=\"module\" src=\"/market-main.js?v=8\"></script></body>"));
 });
 app.use(express.static(path.join(__dirname, "public")));
 
+const otcFeed=createOTCFeed({keys:{"Pocket Option":(process.env.OTCHARTS_POCKET_KEY||"").trim(),"Quotex":(process.env.OTCHARTS_QUOTEX_KEY||"").trim()}});
 app.get("/api/health", (_req, res) =>
   res.json({
     app: "BT5AB AUTO COPY",
     server: "online",
     apiKeyConfigured,
-    marketSources: ["Twelve Data", "Yahoo Finance"],
+    marketSources: ["Twelve Data", "Yahoo Finance", "OTCharts (external OTC feed)"],
+    otcDataKeyConfigured: {"Pocket Option":otcFeed.configured("Pocket Option"),"Quotex":otcFeed.configured("Quotex")},
+    otcDailyRequestCap:otcFeed.perDay,
     copyMode: "local-simulation-only",
     brokerConnection: false
   })
 );
 
-const getCandles = createMarketFeed({apiKey: API_KEY});
+const getForex = createMarketFeed({apiKey: API_KEY});
+const getCandles = (symbol,interval,size,platform)=>symbol.endsWith(" OTC")?otcFeed.get(platform,symbol,interval,size):getForex(symbol,interval,size);
 
 app.get("/api/candles", async (req, res) => {
   try {
     const symbol = String(req.query.symbol || "EUR/USD").toUpperCase();
     const interval = String(req.query.interval || "1min");
     const outputsize = Number(req.query.outputsize ?? 250);
-    const packet = await getCandles(symbol, interval, outputsize);
+    const packet = await getCandles(symbol, interval, outputsize, String(req.query.platform||""));
     res.set("Cache-Control", "no-store");
     res.json({ ...packet, symbol, interval, timezone: "UTC" });
   } catch (error) {
-    res.status(error instanceof AnalysisError ? 422 : error instanceof MarketFeedError ? error.status : 502).json({
+    res.status(error instanceof AnalysisError ? 422 : error instanceof MarketFeedError ? error.status : error.status===429?429:502).json({
       error: error instanceof AnalysisError || error instanceof MarketFeedError ? error.message : "Could not retrieve market data."
     });
   }
 });
 
-async function analyzeSymbol(symbol, interval) {
-  const packet = await getCandles(symbol, interval, 200);
+async function analyzeSymbol(symbol, interval, platform) {
+  const packet = await getCandles(symbol, interval, 200, platform);
   const candles = closedCandles(packet.values, interval);
   const analysis = analyze(candles);
   const intervalMs = Number.parseInt(interval, 10) * 60000;
   const age = Date.now() - (Date.parse(candles.at(-1).datetime.replace(" ", "T") + "Z") + intervalMs);
   const stale = packet.stale || age > intervalMs;
   if (stale) { analysis.direction = "WAIT"; analysis.reasons.push("Market data is stale"); }
-  return {source:packet.source, symbol, interval, lastCandle:candles.at(-1), candles:candles.slice(-60), analysis, timezone:"UTC", stale};
+  return {source:packet.source, ...(packet.platform?{platform:packet.platform,venue:packet.venue}:{}), symbol, interval, lastCandle:candles.at(-1), candles:candles.slice(-60), analysis, timezone:"UTC", stale};
 }
 app.get("/api/analyze", async (req, res) => {
   try {
     const symbol = String(req.query.symbol || "EUR/USD").toUpperCase();
     const interval = String(req.query.interval || "1min");
     res.set("Cache-Control", "no-store");
-    res.json(await analyzeSymbol(symbol,interval));
+    res.json(await analyzeSymbol(symbol,interval,String(req.query.platform||"")));
   } catch (error) {
-    res.status(error instanceof AnalysisError ? 422 : error instanceof MarketFeedError ? error.status : 502).json({
+    res.status(error instanceof AnalysisError ? 422 : error instanceof MarketFeedError ? error.status : error.status===429?429:502).json({
       error: error instanceof AnalysisError || error instanceof MarketFeedError ? error.message : "Could not retrieve market data."
     });
   }
@@ -92,17 +97,18 @@ const scanBudget = createScanBudget();
 app.get("/api/auto-scan", async (req,res) => {
   const symbols = [...new Set(String(req.query.symbols||"").split(","))];
   const interval = String(req.query.interval||"5min");
+  const platform=String(req.query.platform||"");
+  if(symbols.some(s=>s.endsWith(" OTC"))&&!["Pocket Option","Quotex"].includes(platform))return res.status(400).json({error:"Select the OTC platform."});
   if(symbols.length<1 || symbols.length>3 || symbols.some(s=>!ALL_PAIRS.includes(s)) || !["1min","5min"].includes(interval)) {
     return res.status(400).json({error:"Unsupported pairs or interval."});
   }
   res.set("Cache-Control","no-store");
   const results = await Promise.all(symbols.map(async symbol=>{
-    if(symbol.endsWith(" OTC")) return {symbol,error:"otc-unavailable"};
     try {
-      const data = await scanBudget(symbol+":"+interval,()=>analyzeSymbol(symbol,interval));
+      const data = await scanBudget((symbol.endsWith(" OTC")?platform:"forex")+":"+symbol+":"+interval,()=>analyzeSymbol(symbol,interval,platform));
       return {symbol,data};
     } catch(error) {
-      return {symbol,error: error.status===429?"limit": "market-data-unavailable"};
+      return {symbol,error: error.status===429?"limit":symbol.endsWith(" OTC")?(error.status===503?"otc-unavailable":[401,403].includes(error.status)?"otc-key-or-plan":error.status===409?"otc-closed":"otc-data-unavailable"):"market-data-unavailable"};
     }
   }));
   res.json({mode:"paper-only",results});

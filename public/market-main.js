@@ -28,7 +28,7 @@ if(section) {
       const old=select.value;
       select.replaceChildren(new Option("اختر زوجاً",""));
       const fx=document.createElement("optgroup");fx.label="Forex";
-      const otc=document.createElement("optgroup");otc.label=platform.value==="Pocket Option"?"OTC — بيانات غير متصلة":"OTC — قائمة مرجعية غير مكتملة";
+      const otc=document.createElement("optgroup");otc.label="OTC — "+platform.value+" (OTCharts)";
       for(const pair of availablePairs()){
         const option=new Option(pair,pair);
         if(FOREX_PAIRS.includes(pair))fx.append(option);else otc.append(option);
@@ -56,7 +56,7 @@ if(section) {
     disableDuplicates();const refreshChart=mountChart({platform,choices,interval});
     market.addEventListener("change",refreshChart);
     const strategies=simplifyStrategies();
-    const notice=document.createElement("p");notice.className="sub";notice.textContent="إشارات تحليلية من Twelve Data أو Yahoo Finance. أسعار Forex العامة ليست أسعار OTC الخاصة بالوسيط.";
+    const notice=document.createElement("p");notice.className="sub";notice.textContent="Forex: Twelve Data أو Yahoo Finance. OTC: مصدر OTCharts الخارجي، يتطلب مفتاحاً منفصلاً لكل منصة؛ حد الاختبار 5 طلبات يومياً إجمالاً. لن نستبدل أسعار OTC بأسعار Forex.";
     controls.after(notice);
     const status=document.createElement("p");status.className="sub";status.setAttribute("role","status");status.textContent="اختر من زوج إلى ثلاثة أزواج للبدء.";
     const results=document.createElement("div");const log=document.createElement("div");
@@ -65,13 +65,13 @@ if(section) {
     let signalCount=0;
     function updateTotal(){if(total){total.textContent=String(signalCount).padStart(2,"0");const em=total.parentElement?.querySelector("em");if(em)em.textContent="إشارات هذه الجلسة";}}
     updateTotal();
-    function setEngine(on){if(engineState)engineState.textContent=on?"قيد التحليل":"متوقف";if(engineHint)engineHint.textContent=on?"بيانات Forex العامة":"جاهز للتحليل";if(topStart)topStart.textContent=on?"■ إيقاف التحليل":"▶ تحليل السوق الآن";}
+    function setEngine(on){if(engineState)engineState.textContent=on?"قيد التحليل":"متوقف";if(engineHint)engineHint.textContent=on?(market.value==="otc"?"تحليل OTC عبر OTCharts":"بيانات Forex العامة"):"جاهز للتحليل";if(topStart)topStart.textContent=on?"■ إيقاف التحليل":"▶ تحليل السوق الآن";}
     if(topStart){topStart.removeAttribute("onclick");topStart.onclick=()=>{if(running)stopScan();else start.click();section.scrollIntoView({behavior:"smooth",block:"start"});};}
     const clear=summary?.parentElement?.querySelector("button");
     if(clear){clear.removeAttribute("onclick");clear.onclick=()=>{summary.replaceChildren();log.replaceChildren();signalCount=0;updateTotal();};}
     actions.after(status,results,log);
     const source=section.querySelector(".brokers .broker");
-    if(source){source.querySelector("strong").textContent="BT5AB — مصدر الإشارات";source.querySelector("small").textContent="تحليل Forex من Twelve Data أو Yahoo Finance";}
+    if(source){source.querySelector("strong").textContent="BT5AB — مصدر الإشارات";source.querySelector("small").textContent="Forex / OTC عبر مصادر بيانات منفصلة";}
     stop.disabled=true;
     let generation=0,running=false,timer,controller;
     const fields=[platform,market,...choices,interval];
@@ -97,7 +97,7 @@ if(section) {
       status.textContent="جارٍ تحليل الأزواج المختارة…";
       controller=new AbortController();const timeout=setTimeout(()=>controller.abort(),25000);
       try{
-        const query=new URLSearchParams({symbols:selected.join(","),interval:frame});
+        const query=new URLSearchParams({symbols:selected.join(","),interval:frame,platform:selectedPlatform});
         const response=await fetch("/api/auto-scan?"+query,{signal:controller.signal,cache:"no-store"});
         if(!response.ok)throw Error("scan");
         const data=await response.json();if(!running||v!==generation)return;
@@ -107,9 +107,9 @@ if(section) {
         if(chartPacket)renderMarketCandles(chartPacket);
         let count=0;
         for(const item of data.results){
-          const result=item.error?{status:item.error}:engine.evaluate(item.data,item.symbol,frame,enabled);
+          const result=item.error?{status:item.error}:engine.evaluate(item.data,item.symbol,frame,enabled,selectedPlatform);
           const row=document.createElement("div");row.className="log";
-          const labels={"otc-unavailable":"بانتظار اتصال بيانات OTC","market-data-unavailable":"بيانات غير متاحة",limit:"حد طلبات البيانات",waiting:"انتظار إشارة",duplicate:"الشمعة مفحوصة سابقاً","paper-copy":"إشارة افتراضية من التحليل"};
+          const labels={"otc-unavailable":"مفتاح OTC غير مهيأ","otc-key-or-plan":"المفتاح أو الخطة لا يدعمان الزوج","otc-closed":"الزوج مغلق","otc-data-unavailable":"بيانات OTC غير متاحة أو غير مكتملة","market-data-unavailable":"بيانات غير متاحة",limit:"حد طلبات البيانات",waiting:"انتظار إشارة",duplicate:"الشمعة مفحوصة سابقاً","paper-copy":"إشارة افتراضية من التحليل"};
           row.textContent=item.symbol+" — "+(labels[result.status]||"غير متحقق")+(item.data?.source?" · "+item.data.source:"");results.append(row);
           for(const order of (result.orders||[]).filter(o=>o.platform===selectedPlatform)){
             const entry=document.createElement("div");entry.className="signal";
@@ -124,6 +124,7 @@ if(section) {
         }
         while(log.children.length>60)log.lastElementChild.remove();
         status.textContent=count?"تم إصدار "+count+" إشارات تحليلية":"بانتظار إشارة جديدة — لا تنفيذ على المنصة";
+        if(data.results.every(x=>["otc-unavailable","otc-key-or-plan","limit"].includes(x.error))){stopScan();status.textContent="توقف التحليل: تحقق من مفتاح OTC أو الحد المجاني."; }
       }catch{if(running&&v===generation)status.textContent="تعذر جلب البيانات؛ لا توجد صفقات جديدة."}
       finally{clearTimeout(timeout);if(running&&v===generation)timer=setTimeout(()=>scan(v,selected,frame,selectedPlatform,enabled),frame==="1min"?60000:300000);}
     }
