@@ -1,6 +1,13 @@
 import {PO_OTC_PAIRS,QX_REFERENCE_OTC} from "./pairs.js";
 import {chartModel,renderMarketCandles} from "./chart-sync.js";
 const $=id=>document.getElementById(id);
+function markMenu(){
+ const links=[...$("memberNav").querySelectorAll("a")];
+ const chosen=links.find(a=>a.getAttribute("href")===location.hash)||links[0];
+ for(const link of links){if(link===chosen)link.setAttribute("aria-current","location");else link.removeAttribute("aria-current");}
+}
+window.addEventListener("hashchange",markMenu);
+markMenu();
 const strategies=["BT5AB القديم","RSI","MACD","EMA 20/50","Bollinger","Price Action"];
 const adminPage=new URLSearchParams(location.search).get("admin")==="1";
 let mode=adminPage?"admin":"login",page="auth",current=null,dirty=false,requesting=false;
@@ -41,7 +48,7 @@ function render(m,force=false){
  const fresh=page!=="dashboard";show("dashboard");$("account").textContent=m.id;
  if(force||fresh||(!dirty&&JSON.stringify(prior?.settings)!==JSON.stringify(m.settings)))applySettings(m.settings);
  $("runningState").textContent=m.running?"قيد التحليل":"متوقف";$("runningState").classList.toggle("off",!m.running);
- $("notice").textContent=m.notice;$("balance").textContent=fmt(m.settings.balance+m.net);$("net").textContent=fmt(m.net);$("net").className=m.net<0?"bad":"good";
+ $("notice").textContent=m.notice==="بانتظار موافقة الإدارة"?"الحساب مفعّل — جاهز للتشغيل":m.notice;$("balance").textContent=fmt(m.settings.balance+m.net);$("net").textContent=fmt(m.net);$("net").className=m.net<0?"bad":"good";
  const completed=m.history.filter(t=>["win","loss","draw"].includes(t.result));$("count").textContent=completed.length;$("resultsCount").textContent=completed.filter(t=>t.result==="win").length+" / "+completed.filter(t=>t.result==="loss").length;
  $("history").replaceChildren(...m.history.map(t=>row([[shortDate(t.openedAt)], [t.symbol],[t.direction,t.direction==="CALL"?"good":"bad"],[fmt(t.stake)],[t.payoutPercent+"%"],[labels[t.result]||"بانتظار التسوية",t.result==="win"?"good":t.result==="loss"?"bad":"pending"],[t.pnl===null?"—":fmt(t.pnl),t.pnl<0?"bad":"good"]])));
  $("historyEmpty").hidden=m.history.length>0;

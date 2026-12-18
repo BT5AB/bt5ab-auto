@@ -31,3 +31,15 @@ test("the unified page includes the team's visual identity without duplicating t
  assert.equal(emblem.toString("ascii",8,12),"WEBP");
  assert.ok(emblem.length<100000);
 });
+
+test("gold theme keeps animated market decoration separate from real data and exposes one support link",()=>{
+ const css=readFileSync(new URL("../public/bt5ab-gold.css",import.meta.url),"utf8");
+ assert.match(html,/<link rel="stylesheet" href="\/bt5ab-gold\.css\?v=1"/);
+ assert.match(html,/<div class="market-decoration" aria-hidden="true">/);
+ assert.equal((html.match(/https:\/\/t\.me\/Abed119870/g)||[]).length,1);
+ assert.match(html,/<bdi dir="ltr">@Abed119870<\/bdi>/);
+ assert.match(css,/@keyframes candle-breathe/);
+ assert.match(css,/@media\(prefers-reduced-motion:reduce\)/);
+ assert.match(css,/button\.primary\s*\{/);
+ assert.match(css,/button\.danger\s*\{/);
+});
