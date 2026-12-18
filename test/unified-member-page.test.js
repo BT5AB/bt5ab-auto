@@ -22,3 +22,12 @@ test("one member navigation, settings form, chart and history section",()=>{
  assert.ok(!html.includes('href="/#copyCenter"'));
  assert.equal((html.match(/<h2>سجل صفقاتي<\/h2>/g)||[]).length,1);
 });
+
+test("the unified page includes the team's visual identity without duplicating the navigation",()=>{
+ assert.equal((html.match(/class="team-emblem"/g)||[]).length,1);
+ assert.match(html,/<img[^>]*src="\/bt5ab-team\.webp"[^>]*alt="شعار فريق BT5AB"/);
+ const emblem=readFileSync(new URL("../public/bt5ab-team.webp",import.meta.url));
+ assert.equal(emblem.toString("ascii",0,4),"RIFF");
+ assert.equal(emblem.toString("ascii",8,12),"WEBP");
+ assert.ok(emblem.length<100000);
+});
