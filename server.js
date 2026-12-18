@@ -138,6 +138,7 @@ const memberService=createMemberCopy({
   gateway,
   file:process.env.BT5AB_MEMBERS_FILE||path.join(__dirname,".data","members.json"),
   adminKey:process.env.BT5AB_ADMIN_KEY||"",
+  adminPassword:process.env.BT5AB_ADMIN_PASSWORD||"",
   scan:(platform,symbols)=>scanSymbols(symbols,"1min",platform,true),
   loadCandles:async(platform,symbol)=>closedCandles((await getCandles(symbol,"1min",200,platform)).values,"1min")
 });

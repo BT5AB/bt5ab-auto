@@ -11,10 +11,10 @@
 </style>
 </head>
 <body>
-<header><div><strong>BT5AB</strong><small>مركز النسخ · BT5AB</small></div><div class="toolbar"><a href="/#copyCenter">الموقع الرئيسي</a><button id="logout" hidden>خروج</button></div></header>
+<header><div><strong>BT5AB</strong><small>مركز النسخ · BT5AB</small></div><div class="toolbar"><a href="/#copyCenter">الموقع الرئيسي</a><a id="roleSwitch" href="/members.html?admin=1">لوحة الإدارة</a><button id="logout" hidden>خروج</button></div></header>
 <main>
 <div id="auth" class="auth panel">
-<h1>حسابك الخاص</h1><p class="muted">سجّل برقم حساب التداول، وكلمة مرور جديدة خاصة بـ BT5AB. لا تستخدم كلمة مرور الوسيط.</p>
+<h1 id="authTitle">حسابك الخاص</h1><p id="authIntro" class="muted">سجّل برقم حساب التداول، وكلمة مرور جديدة خاصة بـ BT5AB. لا تستخدم كلمة مرور الوسيط.</p>
 <div class="tabs" role="tablist"><button id="loginTab" aria-selected="true">دخول</button><button id="registerTab" aria-selected="false">عضو جديد</button><button id="adminTab" aria-selected="false">الإدارة</button></div>
 <form id="authForm" style="margin-top:20px"><label id="idField" class="field">رقم حساب التداول<input id="memberId" inputmode="numeric" autocomplete="username" pattern="[0-9]{4,30}" required></label><label class="field" id="passLabel">كلمة المرور<input id="password" type="password" autocomplete="current-password" required minlength="8" maxlength="128"></label><p id="authError" role="alert" class="error"></p><button id="authSubmit" class="primary full">دخول</button></form>
 </div>
@@ -51,6 +51,6 @@
 </section>
 <section id="admin" class="panel" hidden><div class="heading"><div><h1>إدارة الأعضاء</h1><p class="muted">تفعيل رقم كل عضو أو رفضه أو إيقاف وصوله.</p></div><button id="adminRefresh">تحديث</button></div><p id="adminError" class="error" role="alert"></p><div class="table-scroll"><table><thead><tr><th>رقم الحساب</th><th>الحالة</th><th>تاريخ التسجيل</th><th>إدارة التفعيل</th></tr></thead><tbody id="members"></tbody></table><p id="membersEmpty" class="empty">لا توجد طلبات تسجيل.</p></div></section>
 </main>
-<script type="module" src="/members-ui.js"></script>
+<script type="module" src="/members-ui.js?v=2"></script>
 </body>
 </html>

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {createMemberCopy,validateSettings} from "../member-copy.js";
+import {createMemberCopy,validateSettings,mountMemberCopy} from "../member-copy.js";
 import {mkdtempSync,rmSync,readFileSync} from "node:fs";
 import {join} from "node:path";
 import {tmpdir} from "node:os";
@@ -64,4 +64,33 @@ test("radar rotates three assets per scan, retaining per-member observed state",
  assert.deepEqual(calls,[pairs.slice(0,3),[pairs[3],pairs[4],pairs[0]]]);
  assert.equal(Object.keys(s.view("1234").radar).length,5);
  assert.equal(s.view("1234").history.length,0);
+});
+
+
+test("admin password overrides legacy key; isolated member and admin browser sessions",async()=>{
+ const s=createMemberCopy({adminKey:"old-long-test-secret-only",adminPassword:"test-admin-password"});
+ assert.throws(()=>s.adminLogin("old-long-test-secret-only"),{status:401});
+ assert.throws(()=>createMemberCopy({adminPassword:"short"}).adminLogin("short"),{status:503});
+ const handlers=new Map();
+ const app={get:(p,h)=>handlers.set("get"+p,h),post:(p,h)=>handlers.set("post"+p,h)};
+ mountMemberCopy(app,{service:s});
+ async function call(method,path,body={},cookies=""){
+  const headers={};const res={statusCode:200,set(k,v){headers[k]=v;return this;},status(n){this.statusCode=n;return this;},json(v){this.result=v;return this;}};
+  await handlers.get(method+"/api/members"+path)({headers:{cookie:cookies},body,ip:"test",secure:true,get:()=>undefined,is:()=>true},res);
+  return {status:res.statusCode,body:res.result,cookie:headers["Set-Cookie"]?.split(";")[0]};
+ }
+ const admin=await call("post","/admin-login",{password:"test-admin-password"});
+ assert.equal(admin.status,200);assert.match(admin.cookie,/^bt5ab_admin=/);
+ const member=await call("post","/register",{id:"1234",password:"member-test-password"},admin.cookie);
+ assert.match(member.cookie,/^bt5ab_member=/);
+ const both=admin.cookie+"; "+member.cookie;
+ assert.equal((await call("get","/admin",{},both)).status,200);
+ assert.equal((await call("get","/me",{},both)).body.id,"1234");
+ assert.equal((await call("get","/admin",{},member.cookie)).status,401);
+ assert.equal((await call("get","/me",{},admin.cookie)).status,401);
+ await call("post","/logout",{},both);
+ assert.equal((await call("get","/admin",{},admin.cookie)).status,200);
+ assert.equal((await call("get","/me",{},member.cookie)).status,401);
+ await call("post","/admin-logout",{},admin.cookie);
+ assert.equal((await call("get","/admin",{},admin.cookie)).status,401);
 });

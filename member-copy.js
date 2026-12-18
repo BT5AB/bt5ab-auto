@@ -20,7 +20,7 @@ const eq=(a,b)=>timingSafeEqual(Buffer.from(hash(a),"hex"),Buffer.from(hash(b),"
 const passwordHash=(p,salt)=>scryptSync(p,salt,64).toString("hex");
 const stamp=c=>Date.parse(c.datetime.replace(" ","T")+"Z");
 
-export function createMemberCopy({file,adminKey="",clock=Date.now,scan,loadCandles,gateway}={}){
+export function createMemberCopy({file,adminKey="",adminPassword="",clock=Date.now,scan,loadCandles,gateway}={}){
  let members=Object.create(null);
  if(file){try{Object.assign(members,JSON.parse(readFileSync(file,"utf8")));}catch(e){if(e.code!=="ENOENT")throw e;}}
  const runtime=new Map(),tokens=new Map(),busy=new Set();
@@ -45,8 +45,10 @@ export function createMemberCopy({file,adminKey="",clock=Date.now,scan,loadCandl
   return issue(id,"member");
  }
  function adminLogin(key){
-  if(adminKey.length<20)throw err("لم يتم إعداد مفتاح الإدارة على الخادم بعد",503);
-  if(typeof key!=="string"||!eq(key,adminKey))throw err("مفتاح الإدارة غير صحيح",401);
+  const configured=adminPassword||adminKey;
+  const minimum=adminPassword?12:20;
+  if(typeof configured!=="string"||configured.length<minimum||configured.length>128)throw err("لم يتم إعداد كلمة مرور الإدارة على الخادم بعد",503);
+  if(typeof key!=="string"||key.length>128||!eq(key,configured))throw err("كلمة مرور الإدارة غير صحيحة",401);
   return issue("admin","admin");
  }
  function list(){return Object.values(members).map(({id,status,createdAt,running})=>({id,status,createdAt,running}));}
@@ -194,8 +196,9 @@ export function createMemberCopy({file,adminKey="",clock=Date.now,scan,loadCandl
 }
 
 export function mountMemberCopy(app,{service}){
- const cookie=(req)=>req.headers.cookie?.split(";").map(x=>x.trim()).find(x=>x.startsWith("bt5ab_member="))?.slice(13);
- const setCookie=(req,res,token)=>res.set("Set-Cookie","bt5ab_member="+token+"; Path=/api/members; HttpOnly; SameSite=Strict; Max-Age="+(token?86400:0)+(req.secure||req.get("x-forwarded-proto")==="https"?"; Secure":""));
+ const cookieName=role=>role==="admin"?"bt5ab_admin":"bt5ab_member";
+ const cookie=(req,role="member")=>{const prefix=cookieName(role)+"=";return req.headers.cookie?.split(";").map(x=>x.trim()).find(x=>x.startsWith(prefix))?.slice(prefix.length);};
+ const setCookie=(req,res,token,role="member")=>res.set("Set-Cookie",cookieName(role)+"="+token+"; Path=/api/members; HttpOnly; SameSite=Strict; Max-Age="+(token?86400:0)+(req.secure||req.get("x-forwarded-proto")==="https"?"; Secure":""));
  const rates=new Map();
  function rate(req){const key=req.ip||"unknown",now=Date.now();if(rates.size>10000)for(const [k,v] of rates)if(v.until<now)rates.delete(k);let r=rates.get(key);if(!r||r.until<now)rates.set(key,r={until:now+60000,count:0});if(++r.count>12)throw err("انتظر دقيقة قبل المحاولة مجدداً",429);}
  function route(method,path,role,fn,authRate=false){app[method]("/api/members"+path,async(req,res)=>{
@@ -203,15 +206,16 @@ export function mountMemberCopy(app,{service}){
   try{
    if(method!=="get"&&(req.get("Sec-Fetch-Site")==="cross-site"||!req.is("application/json")))throw err("طلب غير مسموح",403);
    if(authRate)rate(req);
-   const session=role?service.authenticate(cookie(req)):null;
+   const session=role?service.authenticate(cookie(req,role)):null;
    if(role&&session.role!==role)throw err("غير مسموح",403);
    res.json(await fn(req,res,session));
   }catch(e){res.status(e.status||500).json({error:e.status?e.message:"حدث خطأ في الخادم"});}
  });}
  route("post","/register",null,(req,res)=>{setCookie(req,res,service.register(req.body.id,req.body.password));return {ok:true};},true);
  route("post","/login",null,(req,res)=>{setCookie(req,res,service.login(req.body.id,req.body.password));return {ok:true};},true);
- route("post","/admin-login",null,(req,res)=>{setCookie(req,res,service.adminLogin(req.body.key));return {ok:true};},true);
+ route("post","/admin-login",null,(req,res)=>{setCookie(req,res,service.adminLogin(req.body.password??req.body.key),"admin");return {ok:true};},true);
  route("post","/logout",null,(req,res)=>{service.logout(cookie(req));setCookie(req,res,"");return {ok:true};});
+ route("post","/admin-logout",null,(req,res)=>{service.logout(cookie(req,"admin"));setCookie(req,res,"","admin");return {ok:true};});
  route("get","/me","member",(_q,_r,s)=>service.view(s.id));
  route("post","/settings","member",(q,_r,s)=>service.settings(s.id,q.body));
  route("post","/start","member",(_q,_r,s)=>service.start(s.id));

@@ -1,7 +1,8 @@
 import {PO_OTC_PAIRS,QX_REFERENCE_OTC} from "./pairs.js";
 const $=id=>document.getElementById(id);
 const strategies=["BT5AB القديم","RSI","MACD","EMA 20/50","Bollinger","Price Action"];
-let mode="login",page="auth",current=null,dirty=false,requesting=false;
+const adminPage=new URLSearchParams(location.search).get("admin")==="1";
+let mode=adminPage?"admin":"login",page="auth",current=null,dirty=false,requesting=false;
 const realPending=m=>Boolean(m?.execution?.realHistory?.some(t=>["sending","pending","open","not_found"].includes(t.result)));
 const lockedSession=m=>Boolean(m?.running||m?.history.some(t=>t.result==="pending")||realPending(m));
 const labels={pending:"بانتظار التفعيل",approved:"مفعّل",rejected:"مرفوض",win:"فوز افتراضي",loss:"خسارة افتراضية",draw:"تعادل",unverified:"غير متحقق"};
@@ -13,10 +14,13 @@ async function api(path, data){
  const d=await r.json();if(!r.ok)throw Object.assign(Error(d.error||"تعذر الاتصال"),{status:r.status});return d;
 }
 function show(name){page=name;for(const x of ["auth","pending","dashboard","admin"])$(x).hidden=x!==name;$("logout").hidden=name==="auth";}
-function tab(name){mode=name;for(const t of ["login","register","admin"])$(t+"Tab").setAttribute("aria-selected",String(name===t));$("idField").hidden=name==="admin";$("memberId").required=name!=="admin";$("password").minLength=name==="admin"?20:8;$("password").autocomplete=name==="register"?"new-password":"current-password";$("passLabel").firstChild.textContent=name==="admin"?"مفتاح الإدارة":"كلمة المرور";$("authSubmit").textContent=name==="register"?"إرسال طلب التفعيل":"دخول";$("authError").textContent="";}
-for(const t of ["login","register","admin"])$(t+"Tab").onclick=()=>tab(t);
-$("authForm").onsubmit=async e=>{e.preventDefault();$("authSubmit").disabled=true;try{await api(mode==="admin"?"/admin-login":"/"+mode,mode==="admin"?{key:$("password").value}:{id:$("memberId").value,password:$("password").value});$("password").value="";await loadSession();}catch(e){$("authError").textContent=e.message;}finally{$("authSubmit").disabled=false;}};
-$("logout").onclick=async()=>{try{await api("/logout",{});current=null;dirty=false;show("auth");}catch(e){alert(e.message);}};
+function tab(name){mode=name;for(const t of ["login","register","admin"])$(t+"Tab").setAttribute("aria-selected",String(name===t));$("idField").hidden=name==="admin";$("memberId").required=name!=="admin";$("password").minLength=name==="admin"?12:8;$("password").autocomplete=name==="register"?"new-password":"current-password";$("passLabel").firstChild.textContent=name==="admin"?"كلمة مرور الإدارة":"كلمة المرور";$("authSubmit").textContent=name==="register"?"إرسال طلب التفعيل":"دخول";$("authError").textContent="";}
+$("roleSwitch").href=adminPage?"/members.html":"/members.html?admin=1";
+$("roleSwitch").textContent=adminPage?"دخول الأعضاء":"لوحة الإدارة";
+if(adminPage){$("authTitle").textContent="لوحة إدارة الأعضاء";$("authIntro").textContent="أدخل كلمة مرور الإدارة الخاصة بك فقط.";$("loginTab").hidden=true;$("registerTab").hidden=true;tab("admin");}
+for(const t of ["login","register","admin"])$(t+"Tab").onclick=()=>{if(t==="admin"&&!adminPage){location.href="/members.html?admin=1";return;}tab(t);};
+$("authForm").onsubmit=async e=>{e.preventDefault();$("authSubmit").disabled=true;try{await api(mode==="admin"?"/admin-login":"/"+mode,mode==="admin"?{password:$("password").value}:{id:$("memberId").value,password:$("password").value});$("password").value="";await loadSession();}catch(e){$("authError").textContent=e.message;}finally{$("authSubmit").disabled=false;}};
+$("logout").onclick=async()=>{try{await api(adminPage?"/admin-logout":"/logout",{});current=null;dirty=false;show("auth");}catch(e){alert(e.message);}};
 function checkbox(val,checked){const label=document.createElement("label");label.className="choice";const input=document.createElement("input");input.type="checkbox";input.value=val;input.checked=checked;const text=document.createElement("span");text.textContent=val;label.append(input,text);return label;}
 const picked=id=>[...$(id).querySelectorAll("input:checked")].map(x=>x.value);
 function updatePairs(selected){$("pairs").replaceChildren(...available().map(p=>checkbox(p,selected.includes(p))));filterPairs();lockPairs();}
@@ -55,7 +59,7 @@ function renderRadar(){
  $("radarList").replaceChildren(...current.settings.pairs.map(pair=>{const r=radar[pair],fresh=r&&now-r.observedAt<=60000;return row([[pair],[fresh&&r.payout!==null?r.payout+"%":"—"],[r?(fresh?(radarLabels[r.status]||"انتظار"):"البيانات قديمة"):"لم يُفحص بعد"],[r?shortDate(r.observedAt):"—"]]);}));
 }
 
-async function loadSession(){try{render(await api("/me"),true);return;}catch(e){if(e.status!==401&&e.status!==403){$("authError").textContent=e.message;return;}}try{renderAdmin(await api("/admin"));}catch{show("auth");}}
+async function loadSession(){try{if(adminPage)renderAdmin(await api("/admin"));else render(await api("/me"),true);}catch(e){show("auth");if(e.status!==401&&e.status!==403)$("authError").textContent=e.message;}}
 
 const realLabels={sending:"جارٍ الإرسال",pending:"بانتظار التأكيد",not_found:"لا يوجد تأكيد",open:"صفقة مفتوحة مؤكدة",win:"ربح مؤكد",loss:"خسارة مؤكدة",draw:"تعادل مؤكد",rejected:"طلب مرفوض"};
 function renderReal(){
