@@ -126,7 +126,7 @@ app.get("/api/auto-scan", async (req,res) => {
   res.set("Cache-Control","no-store");
   res.json({mode:"paper-only",results:await scanSymbols(symbols,interval,platform,req.query.sequential==="1")});
 });
-async function scanSymbols(symbols,interval,platform,sequential){
+async function scanSymbols(symbols,interval,platform,sequential,{minPayout=85,maxCandidates=Infinity}={}){
   let payouts={};
   if(sequential&&symbols.some(s=>s.endsWith(" OTC"))){
     try{payouts=await otcFeed.getPayouts(platform);}catch(error){
@@ -134,11 +134,14 @@ async function scanSymbols(symbols,interval,platform,sequential){
       return symbols.map(symbol=>({symbol,error:label}));
     }
   }
+  const candidates = new Set(symbols.filter(symbol=>payouts[symbol]?.open===true&&payouts[symbol].percent>=minPayout)
+    .sort((a,b)=>payouts[b].percent-payouts[a].percent).slice(0,maxCandidates));
   const results = await Promise.all(symbols.map(async symbol=>{
     try {
       if(sequential){
-        if(!payouts[symbol])return {symbol,error:"payout-unavailable"};
-        if(payouts[symbol].percent<85)return {symbol,error:"payout-low",payout:payouts[symbol]};
+        if(!payouts[symbol]?.open)return {symbol,error:"payout-unavailable"};
+        if(payouts[symbol].percent<minPayout)return {symbol,error:"payout-low",payout:payouts[symbol]};
+        if(!candidates.has(symbol))return {symbol,error:"waiting",payout:payouts[symbol]};
       }
       const data = await scanBudget((symbol.endsWith(" OTC")?platform:"forex")+":"+symbol+":"+interval,()=>analyzeSymbol(symbol,interval,platform));
       return {symbol,data,...(payouts[symbol]?{payout:payouts[symbol]}:{})};
@@ -160,7 +163,7 @@ const memberService=createMemberCopy({
   file:process.env.BT5AB_MEMBERS_FILE||path.join(__dirname,".data","members.json"),
   adminKey:process.env.BT5AB_ADMIN_KEY||"",
   adminPassword:process.env.BT5AB_ADMIN_PASSWORD||"",
-  scan:(platform,symbols)=>scanSymbols(symbols,"1min",platform,true),
+  scan:(platform,symbols,options)=>scanSymbols(symbols,"1min",platform,true,options),
   loadCandles:async(platform,symbol)=>closedCandles((await getCandles(symbol,"1min",200,platform)).values,"1min")
 });
 mountMemberCopy(app,{service:memberService});

@@ -54,17 +54,17 @@ test("persist approvals and settings without passwords or tokens, restart stops 
   const b=createMemberCopy({file});assert.equal(b.view("1234").status,"approved");assert.equal(b.view("1234").settings.stake,10);assert.equal(b.view("1234").running,false);assert.throws(()=>b.authenticate(token),{status:401});
  }finally{rmSync(dir,{recursive:true,force:true});}
 });
-test("paper radar rechecks the same preferred pair every six minutes",async()=>{
+test("paper radar checks saved pairs every six minutes with a 90% threshold",async()=>{
  let now=Date.UTC(2026,11,18,11),calls=[];
- const s=createMemberCopy({clock:()=>now,scan:async(p,pairs)=>{calls.push(pairs);return pairs.map(symbol=>({symbol,error:"payout-low",payout:{percent:80}}));}});
+ const s=createMemberCopy({clock:()=>now,scan:async(p,pairs,options)=>{calls.push({pairs,options});return pairs.map(symbol=>({symbol,error:"payout-low",payout:{percent:80}}));}});
  const pairs=[pair,"GBP/USD OTC","AUD/USD OTC","USD/JPY OTC","EUR/JPY OTC"];
  s.register("1234","separate-password");s.activate("1234","approved");
  s.settings("1234",{...config,pairs});s.start("1234");await s.tick("1234");
  now+=359999;await s.tick("1234");
  assert.equal(calls.length,1);
  now+=1;await s.tick("1234");
- assert.deepEqual(calls,[[pair],[pair]]);
- assert.deepEqual(Object.keys(s.view("1234").radar),[pair]);
+ assert.deepEqual(calls,Array(2).fill({pairs,options:{minPayout:90,maxCandidates:3}}));
+ assert.deepEqual(Object.keys(s.view("1234").radar),pairs);
 });
 
 

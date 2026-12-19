@@ -30,8 +30,8 @@
 <nav id="memberNav" aria-label="قائمة الموقع"><a href="#copyCenter" aria-current="location">لوحة التحكم</a><a href="#chartDesk">الشارت</a><a href="#settings">الإعدادات</a><a href="#radar">الرادار</a><a href="#tradeLog">سجل الصفقات</a></nav>
 <div id="copyCenter">
 <div class="heading"><div><h1>لوحة تداولك</h1><p class="muted">رقم العضو <span id="account"></span> · حساب عضو مستقل</p></div><span id="runningState" class="status off">متوقف</span></div>
-<div class="panel"><h2>الاختبار الافتراضي</h2><div class="grid"><div class="metric"><span>رصيد افتراضي للجلسة</span><b id="balance">$0.00</b></div><div class="metric"><span>صافي الجلسة الافتراضية</span><b id="net">$0.00</b></div><div class="metric"><span>صفقات مكتملة في السجل</span><b id="count">0</b></div><div class="metric"><span>النتائج المتحققة</span><b id="resultsCount">0 / 0</b><span>فوز / خسارة</span></div></div>
-<div class="notice" id="notice" role="status">متوقف</div><div class="actions"><button id="start" class="primary">▶ تشغيل الاختبار الآلي</button><button id="stop" class="danger">■ إيقاف الاختبار</button></div><p class="small muted" style="margin-top:12px;margin-bottom:0">يفحص الاختبار الافتراضي زوجاً واحداً كل ٦ دقائق ويدخل لمدة دقيقة عند توافق المؤشرات وتوفر البيانات. يستخدم EUR/USD OTC إذا كان ضمن الأزواج المحفوظة، وإلا يستخدم أول زوج محفوظ. لا يُرسل أوامر حقيقية. الإيقاف يمنع فرصاً جديدة؛ تُسوّى الفرصة المفتوحة إذا توفرت البيانات.</p></div>
+<div class="panel"><h2>الاختبار الافتراضي</h2><div class="grid"><div class="metric"><span>رصيد محاكاة BT5AB</span><b id="balance">$0.00</b></div><div class="metric"><span>صافي الجلسة الافتراضية</span><b id="net">$0.00</b></div><div class="metric"><span>صفقات مكتملة في السجل</span><b id="count">0</b></div><div class="metric"><span>النتائج المتحققة</span><b id="resultsCount">0 / 0</b><span>فوز / خسارة</span></div></div>
+<div class="notice" id="notice" role="status">متوقف</div><div class="actions"><button id="start" class="primary">▶ تشغيل الاختبار الآلي</button><button id="stop" class="danger">■ إيقاف الاختبار</button></div><p class="small muted" style="margin-top:12px;margin-bottom:0">كل ٦ دقائق يفحص الاختبار الآلي عوائد الأزواج المحفوظة ويحلّل حتى ثلاثة أزواج بعائد ٩٠٪ أو أكثر. يفتح فرصة افتراضية واحدة لمدة دقيقة عند توافق المؤشرات وتوفر البيانات. لا يُرسل أوامر حقيقية. الإيقاف يمنع فرصاً جديدة؛ تُسوّى الفرصة المفتوحة إذا توفرت البيانات.</p></div>
 <section class="panel">
 <h2>حساب الوسيط التجريبي</h2>
 <p class="muted">افحص اتصال المنصّة المحفوظة ورصيد حساب Demo لدى الوسيط.</p>
@@ -60,7 +60,7 @@
 <label class="field">الرصيد الافتراضي ($)<input id="startBalance" type="number" min="1" max="1000000" step=".01" required></label>
 <label class="field">مبلغ الصفقة ($)<input id="stake" type="number" min="1" max="10000" step=".01" required></label>
 <label class="field">المضاعفات الافتراضية<select id="multipliers"><option value="0">بدون مضاعفات</option><option value="1">مرة واحدة ×2</option><option value="2">مرتان ×2</option><option value="3">3 مرات ×2</option></select></label>
-<label class="field">الحد الأدنى للعائد<input value="85%" readonly></label>
+<label class="field">الحد الأدنى لعائد المحاكاة<input value="90%" readonly></label>
 <label class="field">جني الأرباح (%)<input id="takeProfit" type="number" min="0" max="100" step=".5" required></label>
 <label class="field">وقف الخسارة (%)<input id="stopLoss" type="number" min="0" max="100" step=".5" required></label>
 </div><p class="small muted">صفر يعطّل الحد الاختياري. عند بلوغ حد مفعّل يلزم تشغيل جديد يدوياً. المضاعفات تزيد قيمة الخسائر المحتملة؛ الافتراضي إيقافها.</p><p id="stakePreview" class="small pending" dir="ltr"></p></section>

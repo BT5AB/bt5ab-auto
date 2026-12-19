@@ -5,6 +5,7 @@ import {PO_OTC_PAIRS,QX_REFERENCE_OTC} from "./public/pairs.js";
 import {createSequentialPaper} from "./public/sequential-paper.js";
 
 export const STRATEGIES=["BT5AB القديم","RSI","MACD","EMA 20/50","Bollinger","Price Action","الذئب المنفرد"];
+const PAPER_MIN_PAYOUT = 90;
 const PAPER_SCAN_INTERVAL_MS = 6 * 60_000;
 const PREFERRED_PAPER_PAIR = "EUR/USD OTC";
 const presets=()=>({platform:"Pocket Option",pairs:[PREFERRED_PAPER_PAIR],strategies:["BT5AB القديم","RSI"],stake:1,multipliers:0,takeProfit:0,stopLoss:0,balance:1000});
@@ -74,7 +75,7 @@ export function createMemberCopy({file,adminKey="",adminPassword="",clock=Date.n
  const pending=m=>m.history.find(t=>t.result==="pending");
  const realPending=m=>m.realHistory?.find(t=>["sending","pending","open","not_found"].includes(t.result));
  function settings(id,s){const m=approved(id);if(m.running||pending(m)||realPending(m))throw err("أوقف الجلسة وانتظر نهاية الصفقة الافتراضية أولاً",409);m.settings=validateSettings(s);save();return view(id);}
- function start(id){const m=approved(id);if(m.running)return view(id);if(pending(m)||realPending(m))throw err("انتظر تسوية الصفقة السابقة",409);m.mode="paper";m.running=true;m.net=0;m.step=0;m.sessionStart=clock();m.radar={};m.notice="بانتظار البيانات والأسعار";runtime.set(id,{engine:createSequentialPaper({limit:Infinity,clock}),at:0});save();return view(id);}
+ function start(id){const m=approved(id);if(m.running)return view(id);if(pending(m)||realPending(m))throw err("انتظر تسوية الصفقة السابقة",409);m.mode="paper";m.running=true;m.net=0;m.step=0;m.sessionStart=clock();m.radar={};m.notice="بانتظار البيانات والأسعار";runtime.set(id,{engine:createSequentialPaper({limit:Infinity,clock,minPayout:PAPER_MIN_PAYOUT}),at:0});save();return view(id);}
  async function startReal(id,confirmed){
   const m=approved(id);
   if(confirmed!==true)throw err("يجب أن يؤكد العضو بنفسه تشغيل التنفيذ الحقيقي",400);
@@ -178,10 +179,9 @@ export function createMemberCopy({file,adminKey="",adminPassword="",clock=Date.n
    const remaining=s.balance+m.net;
    const lossRemaining=s.stopLoss>0?s.balance*s.stopLoss/100+m.net:Infinity;
    if(stake>remaining||stake>lossRemaining){m.running=false;runtime.delete(id);m.notice="المبلغ يتجاوز الرصيد الافتراضي أو حد الخسارة";save();return;}
-   const pair=s.pairs.includes(PREFERRED_PAPER_PAIR)?PREFERRED_PAPER_PAIR:s.pairs[0];
-   const items=await scan(s.platform,[pair]);
+   const items=await scan(s.platform,s.pairs,{minPayout:PAPER_MIN_PAYOUT,maxCandidates:3});
    if(!m.running||runtime.get(id)!==r||m.status!=="approved")return;
-   const b=r.engine.scan(items,{symbols:[pair],strategies:s.strategies,platform:s.platform,interval:"1min"});
+   const b=r.engine.scan(items,{symbols:s.pairs,strategies:s.strategies,platform:s.platform,interval:"1min"});
    m.radar??={};
    for(const item of items){
     const record=b.results.find(x=>x.symbol===item.symbol);
@@ -189,7 +189,7 @@ export function createMemberCopy({file,adminKey="",adminPassword="",clock=Date.n
    }
    if(!b.order){
     const blocked=items.length&&items.every(x=>["otc-unavailable","otc-key-or-plan","limit","payout-unavailable"].includes(x.error));
-    m.notice=blocked?"مصدر OTC أو الحصة غير متاح؛ لا صفقات.":"بانتظار توافق المؤشرات وعائد 85% على الأقل";save();return;
+    m.notice=blocked?"مصدر OTC أو الحصة غير متاح؛ لا صفقات.":"بانتظار توافق المؤشرات وعائد 90% على الأقل";save();return;
    }
    const {symbol,direction,payoutPercent,platform}=b.order;
    // Forward-only paper test: entry and exit use the next full minute candle,
