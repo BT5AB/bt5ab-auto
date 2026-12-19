@@ -31,6 +31,11 @@ app.post("/api/copy/demo-events", (req,res) => {
   res.set("Cache-Control", "no-store");
   res.status(result.code).json({status:result.status, simulatedCopies:result.orders?.length ?? 0});
 });
+app.post("/api/copy/demo-signals", (req, res) => {
+  const result = autoDemo.schedule(req.body, req.get("X-BT5AB-Demo-Source"));
+  res.set("Cache-Control", "no-store");
+  res.status(result.code).json({status: result.status});
+});
 // One member entry point; retain the old index file in source control, not as a second UI.
 const memberIndex = path.join(__dirname,"public","members.html");
 app.get("/", (_req,res) => {

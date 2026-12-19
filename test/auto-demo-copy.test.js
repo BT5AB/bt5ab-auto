@@ -31,3 +31,28 @@ test("preserves platform and expiry in a Quotex test event",()=>{
   const r=make().receive({...event,platform:"quotex",direction:"PUT",durationSeconds:300},secret);
   assert.equal(r.orders[0].platform,"quotex"); assert.equal(r.orders[0].expiresAt,now+300000);
 });
+
+test("schedules an authenticated Quotex signal and copies it once at entry", async () => {
+  let currentTime = now;
+  const demo = createAutoDemoCopy({secret, clock: () => currentTime});
+  const signal = {
+    id: "pulse-1", mode: "demo", platform: "quotex",
+    symbol: "AUD/USD OTC", direction: "CALL", entryAt: now + 10, expiresAt: now + 60_010
+  };
+  assert.equal(demo.schedule(signal, "bad").code, 401);
+  assert.equal(demo.schedule({...signal, mode: "real"}, secret).code, 400);
+  assert.equal(demo.schedule({...signal, expiresAt: now + 300_010}, secret).code, 400);
+  assert.equal(demo.schedule(signal, secret).code, 202);
+  assert.equal(demo.schedule(signal, secret).status, "duplicate");
+  assert.equal(demo.status().scheduledSignals, 1);
+  assert.equal(demo.status().simulatedCopies, 0);
+  currentTime = signal.entryAt;
+  await new Promise(resolve => setTimeout(resolve, 25));
+  assert.equal(demo.status().scheduledSignals, 0);
+  assert.equal(demo.status().simulatedCopies, 2);
+  assert.equal(demo.receive({
+    ...event, id: signal.id, platform: signal.platform, openedAt: currentTime
+  }, secret).status, "duplicate");
+  currentTime += 1;
+  assert.equal(demo.schedule(signal, secret).code, 400);
+});
