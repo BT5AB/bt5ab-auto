@@ -201,8 +201,13 @@ export function createMemberCopy({file,adminKey="",adminPassword="",clock=Date.n
   }catch{if(m.running){m.notice="تعذر جلب بيانات السوق؛ لا صفقات جديدة";save();}}
   finally{busy.delete(id);}
  }
+ async function demoAccount(id){
+  const member=approved(id);
+  if(!gateway?.demoAccount)throw err("موصّل الحساب التجريبي غير مهيأ",503);
+  return gateway.demoAccount(id,member.settings.platform);
+ }
  function tickAll(){for(const [id,m] of Object.entries(members))if((m.running&&m.status==="approved")||pending(m)||realPending(m))void tick(id);}
- return {register,login,adminLogin,authenticate,logout:token=>tokens.delete(hash(token||"")),list,activate,view,chart,settings,start,startReal,stop,tick,tickAll};
+ return {register,login,adminLogin,authenticate,logout:token=>tokens.delete(hash(token||"")),list,activate,view,chart,demoAccount,settings,start,startReal,stop,tick,tickAll};
 }
 
 export function mountMemberCopy(app,{service}){
@@ -227,6 +232,7 @@ export function mountMemberCopy(app,{service}){
  route("post","/logout",null,(req,res)=>{service.logout(cookie(req));setCookie(req,res,"");return {ok:true};});
  route("post","/admin-logout",null,(req,res)=>{service.logout(cookie(req,"admin"));setCookie(req,res,"","admin");return {ok:true};});
  route("get","/me","member",(_q,_r,s)=>service.view(s.id));
+ route("get","/demo-account","member",(_q,_r,s)=>service.demoAccount(s.id),true);
  route("get","/chart","member",(q,_r,s)=>service.chart(s.id,q.query.symbol));
  route("post","/chart/refresh","member",(q,_r,s)=>service.chart(s.id,q.body.symbol,true));
  route("post","/settings","member",(q,_r,s)=>service.settings(s.id,q.body));

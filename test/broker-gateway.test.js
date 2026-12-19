@@ -55,3 +55,21 @@ test("uncertain delivery stops and cannot be resubmitted or restarted before rec
  assert.equal(calls.filter(c=>c.method==="POST").length,1);
  assert.equal(s.view("1234").execution.realHistory[0].result,"open");
 });
+
+test("demo balance lookup uses GET and rejects real or mismatched accounts", async()=>{
+ let mode="demo",memberId="1234";
+ const gateway=createBrokerGateway({
+  url:"https://executor.example.test",token:"test-token-not-real-1234567890123456",demoBrokers:["Quotex"],
+  fetchImpl:async(url,init)=>{
+   assert.equal(init.method,"GET");
+   assert.equal(new URL(url).searchParams.get("mode"),"demo");
+   return {ok:true,json:async()=>({memberId,platform:"Quotex",mode,authorized:true,brokerAccountId:"demo-123",balance:2500})};
+  }
+ });
+ assert.deepEqual(await gateway.demoAccount("1234","Quotex"),{platform:"Quotex",brokerAccountId:"demo-123",balance:2500});
+ assert.equal(gateway.enabled("Quotex"),false);
+ mode="real";
+ await assert.rejects(gateway.demoAccount("1234","Quotex"),{status:503});
+ mode="demo";memberId="9999";
+ await assert.rejects(gateway.demoAccount("1234","Quotex"),{status:503});
+});

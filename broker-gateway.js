@@ -3,7 +3,7 @@
 const moneyEq=(a,b)=>Number.isFinite(a)&&Number.isFinite(b)&&Math.round(a*100)===Math.round(b*100);
 const fail=message=>Object.assign(Error(message),{status:503});
 const identifier=x=>typeof x==="string"&&/^[A-Za-z0-9_-]{1,100}$/.test(x);
-export function createBrokerGateway({url="",token="",approvedBrokers=[],fetchImpl=fetch,clock=Date.now}={}){
+export function createBrokerGateway({url="",token="",approvedBrokers=[],demoBrokers=[],fetchImpl=fetch,clock=Date.now}={}){
  let base=null;
  try{const u=new URL(url);if(u.protocol==="https:"&&!u.username&&!u.password&&!u.search&&!u.hash)base=u.href.replace(/\/$/,"");}catch{}
  const enabled=platform=>Boolean(base&&typeof token==="string"&&token.length>=32&&approvedBrokers.includes(platform));
@@ -19,6 +19,15 @@ export function createBrokerGateway({url="",token="",approvedBrokers=[],fetchImp
   if(a?.memberId!==memberId||a?.brokerAccountId!==memberId||a?.platform!==platform||a?.mode!=="real"||a?.authorized!==true||!Number.isFinite(a.balance)||a.balance<0||!Number.isSafeInteger(a.openOrders)||a.openOrders<0)throw fail("تعذر التحقق من الحساب الحقيقي وصلاحية التنفيذ");
   return {memberId,platform,balance:a.balance,openOrders:a.openOrders};
  }
+ async function demoAccount(memberId,platform){
+  if(!identifier(memberId)||!base||token.length<32||!demoBrokers.includes(platform))
+   throw fail("قراءة الحساب التجريبي غير مهيأة لهذا الوسيط");
+  const account=await request("GET","/accounts/"+encodeURIComponent(memberId)+"?"+new URLSearchParams({platform,mode:"demo"}));
+  if(account?.memberId!==memberId||account?.platform!==platform||account?.mode!=="demo"||account?.authorized!==true||
+   !identifier(account.brokerAccountId)||!Number.isFinite(account.balance)||account.balance<0)
+   throw fail("تعذر التحقق من حساب الوسيط التجريبي");
+  return {platform,brokerAccountId:account.brokerAccountId,balance:account.balance};
+ }
  function validateOrder(o){
   if(!identifier(o?.clientOrderId)||!identifier(o?.memberId)||!enabled(o.platform)||!["CALL","PUT"].includes(o.direction)||o.durationSeconds!==60||typeof o.symbol!=="string"||!o.symbol.endsWith(" OTC")||!Number.isFinite(o.stake)||o.stake<=0||o.minPayout!==85||!Number.isFinite(o.issuedAt)||!Number.isFinite(o.validUntil)||o.validUntil-o.issuedAt!==15000)throw fail("أمر غير صالح");
  }
@@ -30,5 +39,5 @@ export function createBrokerGateway({url="",token="",approvedBrokers=[],fetchImp
  }
  async function submit(o){validateOrder(o);if(clock()<o.issuedAt||clock()>o.validUntil)throw fail("انتهت صلاحية الأمر");return validateReceipt(await request("POST","/orders",{...o,mode:"real"}),o);}
  async function status(o){validateOrder(o);return validateReceipt(await request("GET","/orders/"+encodeURIComponent(o.clientOrderId)+"?memberId="+encodeURIComponent(o.memberId)),o);}
- return {enabled,account,submit,status};
+ return {enabled,account,demoAccount,submit,status};
 }

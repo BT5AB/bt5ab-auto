@@ -157,3 +157,19 @@ function renderAdmin(members){show("admin");$("members").replaceChildren(...memb
 $("adminRefresh").onclick=async()=>{try{renderAdmin(await api("/admin"));}catch(e){$("adminError").textContent=e.message;}};
 setInterval(async()=>{if(requesting||document.hidden||!["dashboard","pending"].includes(page))return;try{render(await api("/me"));}catch(e){if(e.status===401)show("auth");}},5000);
 loadSession();
+
+
+$("checkDemo").onclick=async()=>{
+ const button=$("checkDemo");
+ const status=$("demoAccountStatus");
+ button.disabled=true;
+ status.textContent="جارٍ التحقق من حساب الوسيط…";
+ try{
+  const account=await api("/demo-account");
+  status.textContent=account.platform+" · Demo · "+account.brokerAccountId+" · الرصيد "+fmt(account.balance);
+ }catch(error){
+  status.textContent=error.message;
+ }finally{
+  button.disabled=false;
+ }
+};

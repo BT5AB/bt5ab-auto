@@ -32,6 +32,12 @@
 <div class="heading"><div><h1>لوحة تداولك</h1><p class="muted">رقم العضو <span id="account"></span> · حساب عضو مستقل</p></div><span id="runningState" class="status off">متوقف</span></div>
 <div class="panel"><h2>الاختبار الافتراضي</h2><div class="grid"><div class="metric"><span>رصيد افتراضي للجلسة</span><b id="balance">$0.00</b></div><div class="metric"><span>صافي الجلسة الافتراضية</span><b id="net">$0.00</b></div><div class="metric"><span>صفقات مكتملة في السجل</span><b id="count">0</b></div><div class="metric"><span>النتائج المتحققة</span><b id="resultsCount">0 / 0</b><span>فوز / خسارة</span></div></div>
 <div class="notice" id="notice" role="status">متوقف</div><div class="actions"><button id="start" class="primary">▶ تشغيل الاختبار الآلي</button><button id="stop" class="danger">■ إيقاف الاختبار</button></div><p class="small muted" style="margin-top:12px;margin-bottom:0">قسم الاختبار الافتراضي فقط، مدة كل فرصة دقيقة واحدة. لا يُرسل أوامر حقيقية. الإيقاف يمنع فرصاً جديدة؛ تُسوّى الفرصة المفتوحة إذا توفرت البيانات.</p></div>
+<section class="panel">
+<h2>حساب الوسيط التجريبي</h2>
+<p class="muted">افحص اتصال المنصّة المحفوظة ورصيد حساب Demo لدى الوسيط.</p>
+<button id="checkDemo" type="button">تحقّق من الحساب التجريبي</button>
+<p id="demoAccountStatus" role="status"></p>
+</section>
 <section class="panel" id="realPanel">
 <div class="heading"><div><h2>التنفيذ الحقيقي</h2><p class="muted small">حساب العضو نفسه · اتصال بمنفّذ معتمد · تأكيد كل صفقة ونتيجتها</p></div><span id="realConnection" class="status off">غير مهيأ</span></div>
 <p id="realNotice" class="notice">لم يتم توثيق اتصال تنفيذي بالوسيط بعد. لا يتم إرسال أوامر حقيقية.</p>

@@ -146,6 +146,7 @@ async function scanSymbols(symbols,interval,platform,sequential){
 
 const gateway=createBrokerGateway({
  url:process.env.BT5AB_EXECUTOR_URL||"",token:process.env.BT5AB_EXECUTOR_TOKEN||"",
+ demoBrokers:(process.env.BT5AB_EXECUTOR_DEMO_BROKERS||"").split(",").map(x=>x.trim()).filter(Boolean),
  approvedBrokers:process.env.BT5AB_EXECUTOR_PERSISTENCE_CONFIRMED==="yes"&&process.env.BT5AB_MEMBERS_FILE?(process.env.BT5AB_EXECUTOR_APPROVED_BROKERS||"").split(",").map(x=>x.trim()).filter(Boolean):[]
 });
 const memberService=createMemberCopy({
