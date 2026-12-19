@@ -8,7 +8,7 @@ function markMenu(){
 }
 window.addEventListener("hashchange",markMenu);
 markMenu();
-const strategies=["BT5AB القديم","RSI","MACD","EMA 20/50","Bollinger","Price Action"];
+const strategies=["BT5AB القديم","RSI","MACD","EMA 20/50","Bollinger","Price Action","الذئب المنفرد"];
 const adminPage=new URLSearchParams(location.search).get("admin")==="1";
 let mode=adminPage?"admin":"login",page="auth",current=null,dirty=false,requesting=false;
 const realPending=m=>Boolean(m?.execution?.realHistory?.some(t=>["sending","pending","open","not_found"].includes(t.result)));

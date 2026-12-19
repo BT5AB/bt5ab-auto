@@ -4,7 +4,7 @@ import {dirname} from "node:path";
 import {PO_OTC_PAIRS,QX_REFERENCE_OTC} from "./public/pairs.js";
 import {createSequentialPaper} from "./public/sequential-paper.js";
 
-export const STRATEGIES=["BT5AB القديم","RSI","MACD","EMA 20/50","Bollinger","Price Action"];
+export const STRATEGIES=["BT5AB القديم","RSI","MACD","EMA 20/50","Bollinger","Price Action","الذئب المنفرد"];
 const presets=()=>({platform:"Pocket Option",pairs:["EUR/USD OTC"],strategies:["BT5AB القديم","RSI"],stake:1,multipliers:0,takeProfit:0,stopLoss:0,balance:1000});
 const pairsFor=p=>p==="Pocket Option"?PO_OTC_PAIRS:p==="Quotex"?QX_REFERENCE_OTC:[];
 const money=x=>Math.round(x*100)/100;

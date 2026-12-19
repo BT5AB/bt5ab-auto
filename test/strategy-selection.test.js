@@ -14,7 +14,7 @@ test('changing selected indicators changes paper direction; empty or missing vot
 test('analysis returns votes for all strategies including legacy',()=>{
  const candles=Array.from({length:100},(_,i)=>({open:1+i*.001,close:1+(i+1)*.001,high:1+(i+1)*.001,low:1+i*.001}));
  const votes=analyze(candles).votes;
- assert.deepEqual(Object.keys(votes),['RSI','MACD','EMA 20/50','Bollinger','Price Action','BT5AB القديم']);
+ assert.deepEqual(Object.keys(votes),['RSI','MACD','EMA 20/50','Bollinger','Price Action','BT5AB القديم','الذئب المنفرد']);
  assert.ok(Object.values(votes).every(v=>[-1,0,1].includes(v)));
 });
 test('OTC does not generate synthetic entries',()=>{
