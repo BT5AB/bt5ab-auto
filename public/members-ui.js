@@ -37,13 +37,14 @@ function lockPairs(){const n=picked("pairs").length;$("pairCount").textContent=n
 function preview(){const n=Number($("multipliers").value),s=Number($("stake").value);$("stakePreview").textContent=Array.from({length:n+1},(_,i)=>fmt(s*2**i)).join(" → ");}
 function applySettings(s){$("platform").value=s.platform;$("startBalance").value=s.balance;for(const k of ["stake","multipliers","takeProfit","stopLoss"])$(k).value=s[k];$("strategies").replaceChildren(...strategies.map(x=>checkbox(x,s.strategies.includes(x))));updatePairs(s.pairs);preview();dirty=false;}
 function config(){return {platform:$("platform").value,pairs:picked("pairs"),strategies:picked("strategies"),stake:Number($("stake").value),multipliers:Number($("multipliers").value),balance:Number($("startBalance").value),takeProfit:Number($("takeProfit").value),stopLoss:Number($("stopLoss").value)};}
-$("settings").oninput=()=>{dirty=true;$("settingsMessage").textContent="تغييرات غير محفوظة";preview();};
+$("settings").oninput=()=>{dirty=true;$("realConfirm").checked=false;renderReal();$("settingsMessage").textContent="تغييرات غير محفوظة";preview();};
 $("platform").onchange=()=>updatePairs([]);
 $("pairSearch").oninput=e=>{e.stopPropagation();filterPairs();};
 $("pairs").onchange=lockPairs;
 function row(values){const tr=document.createElement("tr");for(const [text,cls] of values){const td=document.createElement("td");td.textContent=text;if(cls)td.className=cls;tr.append(td);}return tr;}
 function render(m,force=false){
  const prior=current;current=m;
+ if(prior?.id!==m.id||JSON.stringify(prior?.settings)!==JSON.stringify(m.settings))$("realConfirm").checked=false;
  if(m.status!=="approved"){show("pending");$("pendingId").textContent=m.id;$("pendingText").textContent=m.status==="rejected"?"تم رفض طلب التفعيل أو إلغاء وصولك.":"تم إرسال طلبك إلى الإدارة. بعد الموافقة ستظهر إعداداتك.";return;}
  const fresh=page!=="dashboard";show("dashboard");$("account").textContent=m.id;
  if(force||fresh||(!dirty&&JSON.stringify(prior?.settings)!==JSON.stringify(m.settings)))applySettings(m.settings);
@@ -126,10 +127,11 @@ async function loadSession(){try{if(adminPage)renderAdmin(await api("/admin"));e
 const realLabels={sending:"جارٍ الإرسال",pending:"بانتظار التأكيد",not_found:"لا يوجد تأكيد",open:"صفقة مفتوحة مؤكدة",win:"ربح مؤكد",loss:"خسارة مؤكدة",draw:"تعادل مؤكد",rejected:"طلب مرفوض"};
 function renderReal(){
  if(!current||page!=="dashboard")return;
- const x=current.execution||{},has=Boolean(x.available);
+ const platform=$("platform").value,changed=platform!==current.settings.platform;
+ const x=current.execution||{},has=!changed&&Boolean(x.available);
  $("realConnection").textContent=has?"منفّذ مهيأ — ينتظر التحقق":"غير مهيأ";
  $("realConnection").classList.toggle("off",!has);
- $("realNotice").textContent=x.mode==="real"?current.notice:has?"يتحقق الخادم من الرصيد والحساب وأوامر الوسيط قبل بدء التنفيذ.":"لا يوجد منفّذ معتمد متصل. لن تُرسل أي صفقة حقيقية.";
+ $("realNotice").textContent=changed?"احفظ تغيير المنصة للتحقق من جاهزيتها.":x.mode==="real"?current.notice:has?"يتحقق الخادم من الرصيد والحساب وأوامر الوسيط قبل بدء التنفيذ.":platform==="Quotex"?"قواعد Quotex تحظر روبوتات التداول. لن تُرسل صفقة.":"لا يوجد منفّذ معتمد متصل بـ Pocket Option. لن تُرسل صفقة.";
  $("realBalance").textContent=x.realBalance===null||x.realBalance===undefined?"—":fmt(x.realBalance);
  $("realNet").textContent=x.realBalance===null||x.realBalance===undefined?"—":fmt(x.realNet||0);
  $("realConfirm").disabled=!has||lockedSession(current)||requesting;
@@ -141,9 +143,10 @@ function renderReal(){
 $("realConfirm").onchange=renderReal;
 $("realStart").onclick=async()=>{
  if(requesting||!$("realConfirm").checked||!$("settings").reportValidity())return;
- if(!confirm("تشغيل التداول الحقيقي يعرّض أموالك للخسارة. هل تؤكد تشغيل حسابك وفق إعداداتك؟"))return;
+ const platform=$("platform").value;
+ if(!confirm(platform+" — تشغيل التداول الحقيقي يعرّض أموالك للخسارة. هل تؤكد تشغيل حسابك وفق إعداداتك؟"))return;
  busy(true);
- let error;try{if(dirty)await save();render(await api("/start-real",{confirmed:true}),true);$("realConfirm").checked=false;}catch(e){error=e.message;}finally{busy(false);if(error)$("realNotice").textContent=error;}
+ let error;try{if(dirty)await save();render(await api("/start-real",{confirmed:true,platform}),true);$("realConfirm").checked=false;}catch(e){error=e.message;}finally{busy(false);if(error)$("realNotice").textContent=error;}
 };
 $("realStop").onclick=async()=>{busy(true);let error;try{render(await api("/stop",{}));}catch(e){error=e.message;}finally{busy(false);if(error)$("realNotice").textContent=error;}};
 

@@ -73,9 +73,10 @@ export function createMemberCopy({file,adminKey="",adminPassword="",clock=Date.n
  const realPending=m=>m.realHistory?.find(t=>["sending","pending","open","not_found"].includes(t.result));
  function settings(id,s){const m=approved(id);if(m.running||pending(m)||realPending(m))throw err("أوقف الجلسة وانتظر نهاية الصفقة الافتراضية أولاً",409);m.settings=validateSettings(s);save();return view(id);}
  function start(id){const m=approved(id);if(m.running)return view(id);if(pending(m)||realPending(m))throw err("انتظر تسوية الصفقة السابقة",409);m.mode="paper";m.running=true;m.net=0;m.step=0;m.sessionStart=clock();m.radar={};m.notice="بانتظار البيانات والأسعار";runtime.set(id,{engine:createSequentialPaper({limit:Infinity,clock}),at:0,offset:0,epoch:randomBytes(8).toString("hex")});save();return view(id);}
- async function startReal(id,confirmed){
+ async function startReal(id,confirmed,platform){
   const m=approved(id);
   if(confirmed!==true)throw err("يجب أن يؤكد العضو بنفسه تشغيل التنفيذ الحقيقي",400);
+  if(platform!==m.settings.platform)throw err("احفظ المنصة المختارة وأكد التشغيل مجدداً",409);
   if(m.running||pending(m)||realPending(m)||busy.has(id))throw err("أوقف الجلسة أو انتظر تسوية الصفقة السابقة",409);
   if(!gateway?.enabled(m.settings.platform))throw err("لم يتم ربط منفّذ معتمد لهذا الوسيط بعد",503);
   // Verify the exact member's broker account again before arming a real session.
@@ -238,7 +239,7 @@ export function mountMemberCopy(app,{service}){
  route("post","/chart/refresh","member",(q,_r,s)=>service.chart(s.id,q.body.symbol,true));
  route("post","/settings","member",(q,_r,s)=>service.settings(s.id,q.body));
  route("post","/start","member",(_q,_r,s)=>service.start(s.id));
- route("post","/start-real","member",(q,_r,s)=>service.startReal(s.id,q.body.confirmed));
+ route("post","/start-real","member",(q,_r,s)=>service.startReal(s.id,q.body.confirmed,q.body.platform));
  route("post","/stop","member",(_q,_r,s)=>service.stop(s.id));
  route("get","/admin","admin",()=>service.list());
  route("post","/admin/activate","admin",q=>{service.activate(String(q.body.id),q.body.status);return service.list();});
