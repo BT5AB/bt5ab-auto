@@ -44,7 +44,7 @@ test("optional profit cap halts future simulated trades, optional multipliers ap
  const {s,advance,outcome}=fixtures();
  s.settings("1234",{...config,takeProfit:.5});s.start("1234");await s.tick("1234");advance(120000);await s.tick("1234");assert.equal(s.view("1234").running,false);
  s.settings("5678",{...config,multipliers:1});s.start("5678");outcome("loss");await s.tick("5678");advance(120000);await s.tick("5678");assert.equal(s.view("5678").step,1);
- await s.tick("5678");assert.equal(s.view("5678").history[0].stake,20);
+ advance(240000);await s.tick("5678");assert.equal(s.view("5678").history[0].stake,20);
 });
 test("persist approvals and settings without passwords or tokens, restart stops a running session",()=>{
  const dir=mkdtempSync(join(tmpdir(),"bt5ab-test-")),file=join(dir,"members.json");
@@ -54,16 +54,17 @@ test("persist approvals and settings without passwords or tokens, restart stops 
   const b=createMemberCopy({file});assert.equal(b.view("1234").status,"approved");assert.equal(b.view("1234").settings.stake,10);assert.equal(b.view("1234").running,false);assert.throws(()=>b.authenticate(token),{status:401});
  }finally{rmSync(dir,{recursive:true,force:true});}
 });
-test("radar rotates three assets per scan, retaining per-member observed state",async()=>{
+test("paper radar rechecks the same preferred pair every six minutes",async()=>{
  let now=Date.UTC(2026,11,18,11),calls=[];
  const s=createMemberCopy({clock:()=>now,scan:async(p,pairs)=>{calls.push(pairs);return pairs.map(symbol=>({symbol,error:"payout-low",payout:{percent:80}}));}});
  const pairs=[pair,"GBP/USD OTC","AUD/USD OTC","USD/JPY OTC","EUR/JPY OTC"];
  s.register("1234","separate-password");s.activate("1234","approved");
  s.settings("1234",{...config,pairs});s.start("1234");await s.tick("1234");
- now+=60000;await s.tick("1234");
- assert.deepEqual(calls,[pairs.slice(0,3),[pairs[3],pairs[4],pairs[0]]]);
- assert.equal(Object.keys(s.view("1234").radar).length,5);
- assert.equal(s.view("1234").history.length,0);
+ now+=359999;await s.tick("1234");
+ assert.equal(calls.length,1);
+ now+=1;await s.tick("1234");
+ assert.deepEqual(calls,[[pair],[pair]]);
+ assert.deepEqual(Object.keys(s.view("1234").radar),[pair]);
 });
 
 
