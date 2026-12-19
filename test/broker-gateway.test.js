@@ -4,11 +4,12 @@ import {createBrokerGateway} from "../broker-gateway.js";
 import {createMemberCopy} from "../member-copy.js";
 const platform="Pocket Option",symbol="EUR/USD OTC";
 const config={platform,pairs:[symbol],strategies:["RSI","MACD"],stake:5,multipliers:0,takeProfit:0,stopLoss:0,balance:1000};
-function fixture({timeout=false}={}){
+function fixture({timeout=false,beforeSend}={}){
  let now=Date.UTC(2026,11,18,11), calls=[], submitted,settled=false,accountOverride={};
  const gateway=createBrokerGateway({url:"https://executor.example.test/v1",token:"test-token-not-real-1234567890123456",approvedBrokers:[platform],clock:()=>now,fetchImpl:async(url,init)=>{
   calls.push({url,method:init.method});const u=new URL(url);
   if(u.pathname.includes("/accounts/")){
+   if(calls.length===3)beforeSend?.();
    const id=u.pathname.split("/").at(-1);
    return {ok:true,json:async()=>({memberId:id,brokerAccountId:id,platform,mode:"real",authorized:true,balance:200,openOrders:0,...accountOverride})};
   }
@@ -55,3 +56,20 @@ test("uncertain delivery stops and cannot be resubmitted or restarted before rec
  assert.equal(calls.filter(c=>c.method==="POST").length,1);
  assert.equal(s.view("1234").execution.realHistory[0].result,"open");
 });
+for(const scenario of ["open order","low balance","manual stop","expired signal","authorization revoked"]){
+ test("no order if account check before submission detects "+scenario,async()=>{
+  const {s,calls,override,advance}=fixture({beforeSend:()=>{
+   if(scenario==="open order")override({openOrders:1});
+   if(scenario==="low balance")override({balance:4});
+   if(scenario==="manual stop")s.stop("1234");
+   if(scenario==="expired signal")advance(15000);
+   if(scenario==="authorization revoked")override({authorized:false});
+  }});
+  await s.startReal("1234",true);
+  await s.tick("1234");
+  assert.equal(calls.length,3);
+  assert.ok(calls.every(c=>c.method==="GET"));
+  assert.equal(s.view("1234").execution.realHistory.length,0);
+  assert.equal(s.view("1234").running,["open order","expired signal"].includes(scenario));
+ });
+}

@@ -5,12 +5,21 @@ export function closedCandles(values, interval, now = Date.now()) {
   const duration = intervals[interval];
   if (!duration) throw new AnalysisError("Invalid interval.");
   const unique = new Map();
+  const conflicts = new Set();
   for (const c of values) {
     if (!c || typeof c.datetime !== "string" || !/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(c.datetime)) continue;
     const time = Date.parse(c.datetime.replace(" ", "T") + "Z");
     if (!Number.isFinite(time) || time + duration > now) continue;
     if (![c.open,c.high,c.low,c.close].every(v => Number.isFinite(v) && v > 0)) continue;
     if (c.high < Math.max(c.open,c.close,c.low) || c.low > Math.min(c.open,c.close)) continue;
+    // A conflicting bar must stay excluded even if a third copy arrives.
+    if (conflicts.has(time)) continue;
+    const previous = unique.get(time);
+    if (previous && ["open","high","low","close"].some(key => previous[key] !== c[key])) {
+      unique.delete(time);
+      conflicts.add(time);
+      continue;
+    }
     unique.set(time, c);
   }
   return [...unique.entries()].sort((a,b)=>a[0]-b[0]).map(([,c])=>c);

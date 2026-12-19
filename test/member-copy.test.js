@@ -1,3 +1,4 @@
+import {closedCandles} from "../analysis.js";
 import test from "node:test";
 import assert from "node:assert/strict";
 import {createMemberCopy,validateSettings,mountMemberCopy} from "../member-copy.js";
@@ -6,9 +7,9 @@ import {join} from "node:path";
 import {tmpdir} from "node:os";
 const platform="Pocket Option",pair="EUR/USD OTC";
 const config={platform,pairs:[pair],strategies:["RSI","MACD"],stake:10,multipliers:0,takeProfit:0,stopLoss:0,balance:1000};
-function fixtures(){
+function fixtures(loadCandles){
  let now=Date.UTC(2026,11,18,11,0,0), outcome="win",calls=0;
- const s=createMemberCopy({clock:()=>now,adminKey:"long-demo-admin-secret-only",scan:async(p,pairs)=>{calls++;return pairs.map(symbol=>({symbol,payout:{source:"OTCharts",platform:p,symbol,open:true,observedAt:now,percent:92},data:{symbol,platform:p,source:"OTCharts",venue:"otc",interval:"1min",timezone:"UTC",stale:false,lastCandle:{datetime:new Date(now-60000).toISOString().slice(0,19).replace("T"," ")},analysis:{votes:{RSI:1,MACD:1}}}}));},loadCandles:async()=>[{datetime:new Date(now-60000).toISOString().slice(0,19).replace("T"," "),open:1,close:outcome==="win"?2:.5}]});
+ const s=createMemberCopy({clock:()=>now,adminKey:"long-demo-admin-secret-only",scan:async(p,pairs)=>{calls++;return pairs.map(symbol=>({symbol,payout:{source:"OTCharts",platform:p,symbol,open:true,observedAt:now,percent:92},data:{symbol,platform:p,source:"OTCharts",venue:"otc",interval:"1min",timezone:"UTC",stale:false,lastCandle:{datetime:new Date(now-60000).toISOString().slice(0,19).replace("T"," ")},analysis:{votes:{RSI:1,MACD:1}}}}));},loadCandles:loadCandles ?? (async()=>[{datetime:new Date(now-60000).toISOString().slice(0,19).replace("T"," "),open:1,close:outcome==="win"?2:.5}])});
  for(const id of ["1234","5678"]){s.register(id,"unique-pass-"+id);s.activate(id,"approved");s.settings(id,config);}
  return {s,advance:n=>now+=n,outcome:x=>outcome=x,calls:()=>calls};
 }
@@ -111,4 +112,18 @@ test("chart snapshots respect member approval, saved pairs, and manual-only data
  s.stop("1234");
  s.activate("1234","rejected");
  await assert.rejects(s.chart("1234",pair,true),{status:403});
+});
+test("paper settlement retries conflicting prices without booking a loss",async()=>{
+ let rows=[];
+ const {s,advance}=fixtures(async()=>closedCandles(rows,"1min",expiry));
+ s.start("1234");await s.tick("1234");
+ const {openedAt,expiresAt:expiry}=s.view("1234").history[0];
+ const bar={datetime:new Date(openedAt).toISOString().slice(0,19).replace("T"," "),open:1,high:2,low:.5,close:2};
+ rows=[bar,{...bar,close:.5}];
+ advance(120000);await s.tick("1234");
+ assert.equal(s.view("1234").history[0].result,"pending");
+ assert.equal(s.view("1234").net,0);
+ rows=[bar];advance(60000);await s.tick("1234");
+ assert.equal(s.view("1234").net,9.2);
+ assert.equal(s.view("1234").history.length,1);
 });

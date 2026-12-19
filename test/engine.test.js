@@ -66,3 +66,11 @@ test("rejects live, invalid, stale and future events",()=>{
   }
   assert.equal(d.orders.length,0);
 });
+test("conflicting closed bars stay excluded in either order until a clean refresh",()=>{
+  const a=candle(now-120000), b=candle(now-60000);
+  const revised={...b,close:1.2,high:1.2};
+  for(const rows of [[b,revised,b],[revised,b,revised]]){
+    assert.deepEqual(closedCandles([a,...rows],"1min",now),[a]);
+  }
+  assert.deepEqual(closedCandles([a,revised],"1min",now),[a,revised]);
+});

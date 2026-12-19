@@ -131,6 +131,13 @@ export function createMemberCopy({file,adminKey="",adminPassword="",clock=Date.n
    // No paper fill is treated as real. Persist the idempotency ID before the
    // one and only submission; any network uncertainty blocks new orders.
    const issuedAt=clock();
+   // Scanning may take seconds. Recheck the account without extending the signal.
+   const latest=await gateway.account(m.id,s.platform);
+   if(!m.running||runtime.get(m.id)!==r||m.status!=="approved")return;
+   m.realBalance=latest.balance;
+   if(latest.openOrders!==0){m.notice="ظهرت صفقة مفتوحة أثناء الفحص؛ تم تجاوز الإشارة";save();return;}
+   if(latest.balance<stake){realHalt(m,"الرصيد المتاح لم يعد يكفي لتنفيذ الصفقة");return;}
+   if(clock()>=issuedAt+15000){m.notice="انتهت صلاحية الإشارة أثناء التحقق من الحساب";save();return;}
    const intent={issuedAt,validUntil:issuedAt+15000,clientOrderId:randomBytes(16).toString("hex"),memberId:m.id,platform:s.platform,symbol:b.order.symbol,direction:b.order.direction,stake,durationSeconds:60,minPayout:85};
    const t={id:intent.clientOrderId,symbol:intent.symbol,direction:intent.direction,platform:intent.platform,stake,result:"sending",pnl:null,createdAt:clock(),intent};
    m.realHistory??=[];m.realHistory.unshift(t);m.realHistory=m.realHistory.slice(0,200);m.notice="جارٍ طلب التنفيذ — لم يُؤكد فتح الصفقة بعد";save();
