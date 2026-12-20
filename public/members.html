@@ -32,7 +32,7 @@
 <div id="copyCenter">
 <div class="heading"><div><h1>لوحة تداولك</h1><p class="muted">رقم العضو <span id="account"></span> · حساب عضو مستقل</p></div><span id="runningState" class="status off">متوقف</span></div>
 <div class="panel"><h2>الاختبار الافتراضي</h2><div class="grid"><div class="metric"><span>رصيد محاكاة BT5AB</span><b id="balance">$0.00</b></div><div class="metric"><span>صافي الجلسة الافتراضية</span><b id="net">$0.00</b></div><div class="metric"><span>صفقات مكتملة في السجل</span><b id="count">0</b></div><div class="metric"><span>النتائج المتحققة</span><b id="resultsCount">0 / 0</b><span>فوز / خسارة</span></div></div>
-<div class="notice" id="notice" role="status">متوقف</div><div class="actions"><button id="start" class="primary">▶ تشغيل الاختبار الآلي</button><button id="stop" class="danger">■ إيقاف الاختبار</button></div><p class="small muted" style="margin-top:12px;margin-bottom:0">كل ٦ دقائق يفحص الاختبار الآلي عوائد الأزواج المحفوظة ويحلّل حتى ثلاثة أزواج بعائد ٩٠٪ أو أكثر. يفتح فرصة افتراضية واحدة لمدة دقيقة عند توافق المؤشرات وتوفر البيانات. لا يُرسل أوامر حقيقية. الإيقاف يمنع فرصاً جديدة؛ تُسوّى الفرصة المفتوحة إذا توفرت البيانات.</p></div>
+<div class="notice" id="notice" role="status">متوقف</div><div class="actions"><button id="start" class="primary">▶ تشغيل الاختبار الآلي</button><button id="stop" class="danger">■ إيقاف الاختبار</button></div></div>
 <section class="panel">
 <h2>حساب الوسيط التجريبي</h2>
 <p class="muted">افحص اتصال المنصّة المحفوظة ورصيد حساب Demo لدى الوسيط.</p>
@@ -40,11 +40,18 @@
 <p id="demoAccountStatus" role="status"></p>
 <button id="checkAlpacaPaper" type="button">تحقّق من رصيد Alpaca Paper</button>
 <p id="alpacaPaperStatus" role="status"></p>
+<h3>التنفيذ الآلي في Alpaca Paper</h3>
+<p class="muted">BTC/USD · ٢٠ دولارًا افتراضيًا لكل صفقة</p>
+<button id="startAlpacaPaper" type="button">تشغيل Alpaca Paper الآلي</button>
+<button id="stopAlpacaPaper" type="button">إيقاف الفرص الجديدة</button>
+<p id="alpacaSessionStatus" role="status"></p>
+<a href="https://app.alpaca.markets/dashboard/overview" target="_blank" rel="noopener">سجل الأوامر عند Alpaca</a>
 </section>
 <section class="panel" id="realPanel">
 <div class="heading"><div><h2>التنفيذ الحقيقي</h2><p class="muted small">حساب العضو نفسه · اتصال بمنفّذ معتمد · تأكيد كل صفقة ونتيجتها</p></div><span id="realConnection" class="status off">غير مهيأ</span></div>
 <p id="realNotice" class="notice">لم يتم توثيق اتصال تنفيذي بالوسيط بعد. لا يتم إرسال أوامر حقيقية.</p>
-<div class="grid" style="margin-bottom:14px"><div class="metric"><span>آخر رصيد مؤكد</span><b id="realBalance">—</b></div><div class="metric"><span>صافي الجلسة المؤكد</span><b id="realNet">—</b></div></div>
+<button id="checkRealBalance" type="button">تحقّق من الرصيد الحقيقي</button><p id="realBalanceStatus" role="status"></p>
+<div class="grid" style="margin-bottom:14px"><div class="metric"><span>آخر رصيد حقيقي مؤكّد</span><b id="realBalance">—</b></div><div class="metric"><span>صافي الجلسة المؤكد</span><b id="realNet">—</b></div></div>
 <label class="choice" style="margin-bottom:12px"><input type="checkbox" id="realConfirm"><span>أؤكد أن هذا حسابي وأوافق على تشغيل تنفيذ الصفقات بأموالي الحقيقية وفق إعداداتي المحفوظة.</span></label>
 <div class="actions"><button id="realStart" class="primary" disabled>تشغيل التنفيذ الحقيقي</button><button id="realStop" class="danger" disabled>إيقاف التنفيذ الحقيقي</button></div>
 </section>
@@ -75,6 +82,6 @@
 </section>
 <section id="admin" class="panel" hidden><div class="heading"><div><h1>إدارة الأعضاء</h1><p class="muted">تفعيل رقم كل عضو أو رفضه أو إيقاف وصوله.</p></div><button id="adminRefresh">تحديث</button></div><p id="adminError" class="error" role="alert"></p><div class="table-scroll"><table><thead><tr><th>رقم الحساب</th><th>الحالة</th><th>تاريخ التسجيل</th><th>إدارة التفعيل</th></tr></thead><tbody id="members"></tbody></table><p id="membersEmpty" class="empty">لا توجد طلبات تسجيل.</p></div></section>
 </main>
-<script type="module" src="/members-ui.js?v=5"></script>
+<script type="module" src="/members-ui.js?v=6"></script>
 </body>
 </html>

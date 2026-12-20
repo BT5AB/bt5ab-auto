@@ -7,7 +7,7 @@ import { createAutoDemoCopy } from "./auto-demo-copy.js";
 import { createMarketFeed, MarketFeedError } from "./market-feed.js";
 import { createOTCFeed } from "./otc-feed.js";
 import { createMemberCopy, mountMemberCopy } from "./member-copy.js";
-import { createAlpacaPaper } from "./alpaca-paper.js";
+import { createAlpacaPaper, createAlpacaPaperOrders } from "./alpaca-paper.js";
 import { createBrokerGateway } from "./broker-gateway.js";
 import path from "node:path";
 import { readFileSync } from "node:fs";
@@ -158,13 +158,15 @@ const gateway=createBrokerGateway({
  demoBrokers:(process.env.BT5AB_EXECUTOR_DEMO_BROKERS||"").split(",").map(x=>x.trim()).filter(Boolean),
  approvedBrokers:process.env.BT5AB_EXECUTOR_PERSISTENCE_CONFIRMED==="yes"&&process.env.BT5AB_MEMBERS_FILE?(process.env.BT5AB_EXECUTOR_APPROVED_BROKERS||"").split(",").map(x=>x.trim()).filter(Boolean):[]
 });
+const alpacaConfig = {
+  memberId:process.env.BT5AB_ALPACA_MEMBER_ID,
+  keyId:process.env.BT5AB_ALPACA_PAPER_KEY_ID,
+  secret:process.env.BT5AB_ALPACA_PAPER_SECRET
+};
 const memberService=createMemberCopy({
   gateway,readChart,
-  readAlpacaPaper:createAlpacaPaper({
-    memberId:process.env.BT5AB_ALPACA_MEMBER_ID,
-    keyId:process.env.BT5AB_ALPACA_PAPER_KEY_ID,
-    secret:process.env.BT5AB_ALPACA_PAPER_SECRET
-  }),
+  readAlpacaPaper:createAlpacaPaper(alpacaConfig),
+  alpacaOrders:createAlpacaPaperOrders(alpacaConfig),
   loadChart:(platform,symbol)=>scanBudget(chartKey(platform,symbol,"1min"),()=>analyzeSymbol(symbol,"1min",platform)),
   file:process.env.BT5AB_MEMBERS_FILE||path.join(__dirname,".data","members.json"),
   adminKey:process.env.BT5AB_ADMIN_KEY||"",

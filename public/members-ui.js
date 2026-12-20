@@ -14,7 +14,8 @@ let mode=adminPage?"admin":"login",page="auth",current=null,dirty=false,requesti
 const realPending=m=>Boolean(m?.execution?.realHistory?.some(t=>["sending","pending","open","not_found"].includes(t.result)));
 const lockedSession=m=>Boolean(m?.running||m?.history.some(t=>t.result==="pending")||realPending(m));
 const labels={pending:"بانتظار التفعيل",approved:"مفعّل",rejected:"مرفوض",win:"فوز افتراضي",loss:"خسارة افتراضية",draw:"تعادل",unverified:"غير متحقق"};
-const fmt=n=>"$"+Number(n).toFixed(2);
+const usd=new Intl.NumberFormat("en-US",{style:"currency",currency:"USD"});
+const fmt=n=>usd.format(Number(n));
 const shortDate=n=>new Date(n).toLocaleString("ar",{month:"short",day:"numeric",hour:"2-digit",minute:"2-digit"});
 const available=()=> $("platform").value==="Pocket Option"?PO_OTC_PAIRS:QX_REFERENCE_OTC;
 async function api(path, data){
@@ -188,6 +189,38 @@ $("checkAlpacaPaper").onclick=async()=>{
  try{
   const account=await api("/alpaca-paper-account");
   status.textContent="الرصيد النقدي التجريبي لدى Alpaca "+fmt(account.balance);
+ }catch(error){
+  status.textContent=error.message;
+ }finally{
+  button.disabled=false;
+ }
+};
+
+function showAlpacaSession(session){
+ const last=session.history[0];
+ const receipt=last?.exitStatus||last?.entryStatus;
+ $("alpacaSessionStatus").textContent=(session.running?"قيد التشغيل · ":"متوقف · ")+
+  session.notice+(session.active?" · أمر قيد المتابعة":"")+(receipt?" · آخر حالة في Alpaca "+receipt:"");
+}
+async function updateAlpacaSession(action){
+ try{
+  showAlpacaSession(await api("/alpaca-paper-"+(action||"session"),action?{}:undefined));
+ }catch(error){
+  if(action)$("alpacaSessionStatus").textContent=error.message;
+ }
+}
+$("startAlpacaPaper").onclick=()=>updateAlpacaSession("start");
+$("stopAlpacaPaper").onclick=()=>updateAlpacaSession("stop");
+setInterval(()=>{if(page==="dashboard"&&!document.hidden)void updateAlpacaSession();},10000);
+
+$("checkRealBalance").onclick=async()=>{
+ const button=$("checkRealBalance");
+ const status=$("realBalanceStatus");
+ button.disabled=true;
+ status.textContent="جارٍ قراءة الرصيد الحقيقي من الوسيط…";
+ try{
+  const account=await api("/real-balance");
+  status.textContent=account.platform+" · الرصيد الحقيقي "+fmt(account.balance);
  }catch(error){
   status.textContent=error.message;
  }finally{

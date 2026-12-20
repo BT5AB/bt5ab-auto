@@ -2,6 +2,7 @@ import {randomBytes, scryptSync, timingSafeEqual, createHash} from "node:crypto"
 import {mkdirSync, readFileSync, writeFileSync, renameSync} from "node:fs";
 import {dirname} from "node:path";
 import {PO_OTC_PAIRS,QX_REFERENCE_OTC} from "./public/pairs.js";
+import {createAlpacaPaperSession} from "./alpaca-paper-session.js";
 import {createSequentialPaper} from "./public/sequential-paper.js";
 
 export const STRATEGIES=["BT5AB القديم","RSI","MACD","EMA 20/50","Bollinger","Price Action","الذئب المنفرد"];
@@ -23,11 +24,13 @@ const eq=(a,b)=>timingSafeEqual(Buffer.from(hash(a),"hex"),Buffer.from(hash(b),"
 const passwordHash=(p,salt)=>scryptSync(p,salt,64).toString("hex");
 const stamp=c=>Date.parse(c.datetime.replace(" ","T")+"Z");
 
-export function createMemberCopy({file,adminKey="",adminPassword="",clock=Date.now,scan,loadCandles,gateway,readChart,loadChart,readAlpacaPaper}={}){
+export function createMemberCopy({file,adminKey="",adminPassword="",clock=Date.now,scan,loadCandles,gateway,readChart,loadChart,readAlpacaPaper,alpacaOrders}={}){
  let members=Object.create(null);
  if(file){try{Object.assign(members,JSON.parse(readFileSync(file,"utf8")));}catch(e){if(e.code!=="ENOENT")throw e;}}
  const runtime=new Map(),tokens=new Map(),busy=new Set();
  const save=()=>{if(file){mkdirSync(dirname(file),{recursive:true,mode:0o700});writeFileSync(file+".tmp",JSON.stringify(members),{mode:0o600});renameSync(file+".tmp",file);}};
+ const alpacaSession=createAlpacaPaperSession({orders:alpacaOrders,save,clock});
+ for(const m of Object.values(members))if(m.alpacaPaper)m.alpacaPaper.running=false;
  // A restart never silently resumes a user's session.
  for(const m of Object.values(members)){if(m.running){m.running=false;m.notice="توقفت الجلسة بعد إعادة تشغيل الخادم. شغّلها يدوياً.";}}
  save();
@@ -205,13 +208,41 @@ export function createMemberCopy({file,adminKey="",adminPassword="",clock=Date.n
   if(!gateway?.demoAccount)throw err("موصّل الحساب التجريبي غير مهيأ",503);
   return gateway.demoAccount(id,member.settings.platform);
  }
+ async function refreshRealBalance(id){
+  const member=approved(id);
+  const platform=member.settings.platform;
+  if(!gateway?.enabled(platform))throw err("قراءة الرصيد الحقيقي غير مهيأة لهذا الوسيط.",503);
+  const account=await gateway.account(id,platform);
+  if(member.settings.platform!==platform||member.status!=="approved")throw err("تغيرت إعدادات الوسيط.",409);
+  return {platform,balance:account.balance};
+ }
  async function alpacaPaperAccount(id){
   approved(id);
   if(!readAlpacaPaper)throw err("اتصال Alpaca Paper غير مهيأ.",503);
   return readAlpacaPaper(id);
  }
- function tickAll(){for(const [id,m] of Object.entries(members))if((m.running&&m.status==="approved")||pending(m)||realPending(m))void tick(id);}
- return {register,login,adminLogin,authenticate,logout:token=>tokens.delete(hash(token||"")),list,activate,view,chart,demoAccount,alpacaPaperAccount,settings,start,startReal,stop,tick,tickAll};
+ function alpacaState(id){
+  const member=approved(id);
+  return member.alpacaPaper||{running:false,active:null,history:[],notice:"متوقف"};
+ }
+ function setAlpacaRunning(id,running){
+  const member=approved(id);
+  if(!alpacaOrders?.allowed(id))throw err("اتصال Alpaca Paper غير مهيأ لهذا الحساب.",503);
+  member.alpacaPaper??={running:false,active:null,history:[],nextAt:0};
+  const session=member.alpacaPaper;
+  if(running&&!session.running&&!session.active)session.nextAt=clock();
+  session.running=running;
+  session.notice=running?"بانتظار فرصة Alpaca Paper":"توقفت الفرص الجديدة";
+  save();
+  return session;
+ }
+ function tickAll(){
+  for(const [id,m] of Object.entries(members)){
+   if((m.running&&m.status==="approved")||pending(m)||realPending(m))void tick(id);
+   if(m.alpacaPaper?.active||m.alpacaPaper?.running)void alpacaSession.tick(m);
+  }
+ }
+ return {register,login,adminLogin,authenticate,logout:token=>tokens.delete(hash(token||"")),list,activate,view,chart,demoAccount,refreshRealBalance,alpacaPaperAccount,alpacaState,setAlpacaRunning,settings,start,startReal,stop,tick,tickAll};
 }
 
 export function mountMemberCopy(app,{service}){
@@ -236,7 +267,11 @@ export function mountMemberCopy(app,{service}){
  route("post","/logout",null,(req,res)=>{service.logout(cookie(req));setCookie(req,res,"");return {ok:true};});
  route("post","/admin-logout",null,(req,res)=>{service.logout(cookie(req,"admin"));setCookie(req,res,"","admin");return {ok:true};});
  route("get","/me","member",(_q,_r,s)=>service.view(s.id));
+ route("get","/alpaca-paper-session","member",(_q,_r,s)=>service.alpacaState(s.id));
+ route("post","/alpaca-paper-start","member",(_q,_r,s)=>service.setAlpacaRunning(s.id,true));
+ route("post","/alpaca-paper-stop","member",(_q,_r,s)=>service.setAlpacaRunning(s.id,false));
  route("get","/alpaca-paper-account","member",(_q,_r,s)=>service.alpacaPaperAccount(s.id),true);
+ route("get","/real-balance","member",(_q,_r,s)=>service.refreshRealBalance(s.id),true);
  route("get","/demo-account","member",(_q,_r,s)=>service.demoAccount(s.id),true);
  route("get","/chart","member",(q,_r,s)=>service.chart(s.id,q.query.symbol));
  route("post","/chart/refresh","member",(q,_r,s)=>service.chart(s.id,q.body.symbol,true));
