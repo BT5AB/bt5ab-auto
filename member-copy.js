@@ -64,7 +64,8 @@ export function createMemberCopy({file,adminKey="",adminPassword="",clock=Date.n
   if(status!=="approved"){m.sessionVersion=(m.sessionVersion||0)+1;m.running=false;runtime.delete(id);m.notice="تم إيقاف تفعيل العضو";}
   save();
  }
- function view(id){const m=get(id);return {id:m.id,status:m.status,settings:m.settings,history:m.history,running:m.running,net:m.net,step:m.step,notice:m.notice,sessionStart:m.sessionStart??null,radar:m.radar??{},execution:{available:Boolean(gateway?.enabled(m.settings.platform)),mode:m.mode||"paper",realHistory:m.realHistory||[],realNet:m.realNet||0,realBalance:m.realBalance??null}};}
+ const hasSavedSettings=m=>m.settingsSaved===true||JSON.stringify(m.settings)!==JSON.stringify(presets());
+ function view(id){const m=get(id);return {id:m.id,status:m.status,settings:m.settings,settingsSaved:hasSavedSettings(m),history:m.history,running:m.running,net:m.net,step:m.step,notice:m.notice,sessionStart:m.sessionStart??null,radar:m.radar??{},execution:{available:Boolean(gateway?.enabled(m.settings.platform)),mode:m.mode||"paper",realHistory:m.realHistory||[],realNet:m.realNet||0,realBalance:m.realBalance??null}};}
  async function chart(id,symbol,refresh=false){
   const m=approved(id),s=m.settings;
   if(typeof symbol!=="string"||!s.pairs.includes(symbol))throw err("اختر زوجاً من إعداداتك المحفوظة أولاً.",400);
@@ -77,7 +78,7 @@ export function createMemberCopy({file,adminKey="",adminPassword="",clock=Date.n
  }
  const pending=m=>m.history.find(t=>t.result==="pending");
  const realPending=m=>m.realHistory?.find(t=>["sending","pending","open","not_found"].includes(t.result));
- function settings(id,s){const m=approved(id);if(m.running||pending(m)||realPending(m))throw err("أوقف الجلسة وانتظر نهاية الصفقة الافتراضية أولاً",409);m.settings=validateSettings(s);save();return view(id);}
+ function settings(id,s,restoreOnly=false){const m=approved(id);if(restoreOnly&&hasSavedSettings(m))return view(id);if(m.running||pending(m)||realPending(m))throw err("أوقف الجلسة وانتظر نهاية الصفقة الافتراضية أولاً",409);m.settings=validateSettings(s);m.settingsSaved=true;save();return view(id);}
  function start(id){const m=approved(id);if(m.running)return view(id);if(pending(m)||realPending(m))throw err("انتظر تسوية الصفقة السابقة",409);m.mode="paper";m.running=true;m.net=0;m.step=0;m.sessionStart=clock();m.radar={};m.notice="بانتظار البيانات والأسعار";runtime.set(id,{engine:createSequentialPaper({limit:Infinity,clock,minPayout:PAPER_MIN_PAYOUT}),at:0});save();return view(id);}
  async function startReal(id,confirmed){
   const m=approved(id);
@@ -275,6 +276,7 @@ export function mountMemberCopy(app,{service}){
  route("get","/demo-account","member",(_q,_r,s)=>service.demoAccount(s.id),true);
  route("get","/chart","member",(q,_r,s)=>service.chart(s.id,q.query.symbol));
  route("post","/chart/refresh","member",(q,_r,s)=>service.chart(s.id,q.body.symbol,true));
+ route("post","/settings/restore","member",(q,_r,s)=>service.settings(s.id,q.body,true));
  route("post","/settings","member",(q,_r,s)=>service.settings(s.id,q.body));
  route("post","/start","member",(_q,_r,s)=>service.start(s.id));
  route("post","/start-real","member",(q,_r,s)=>service.startReal(s.id,q.body.confirmed));

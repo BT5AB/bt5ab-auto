@@ -52,6 +52,7 @@ function row(values){const tr=document.createElement("tr");for(const [text,cls] 
 function render(m,force=false){
  const prior=current;current=m;
  if(m.status!=="approved"){show("pending");$("pendingId").textContent=m.id;$("pendingText").textContent=m.status==="rejected"?"تم رفض طلب التفعيل أو إلغاء وصولك.":"تم إرسال طلبك إلى الإدارة. بعد الموافقة ستظهر إعداداتك.";return;}
+ rememberSettings(m);
  const fresh=page!=="dashboard";show("dashboard");$("account").textContent=m.id;
  if(force||fresh||(!dirty&&JSON.stringify(prior?.settings)!==JSON.stringify(m.settings)))applySettings(m.settings);
  $("runningState").textContent=m.running?"قيد التحليل":"متوقف";$("runningState").classList.toggle("off",!m.running);
@@ -128,7 +129,7 @@ $("chartReference").onclick=()=>{
  $("chartCaption").textContent=pair+" · TradingView — شارت Forex مرجعي فقط، وليس سعر "+chartPlatform+" OTC ولا يُستخدم لتقييم صفقات OTC.";
 };
 
-async function loadSession(){try{if(adminPage)renderAdmin(await api("/admin"));else render(await api("/me"),true);}catch(e){show("auth");if(e.status!==401&&e.status!==403)$("authError").textContent=e.message;}}
+async function loadSession(){try{if(adminPage)renderAdmin(await api("/admin"));else render(await restoreSettings(await api("/me")),true);}catch(e){show("auth");if(e.status!==401&&e.status!==403)$("authError").textContent=e.message;}}
 
 const realLabels={sending:"جارٍ الإرسال",pending:"بانتظار التأكيد",not_found:"لا يوجد تأكيد",open:"صفقة مفتوحة مؤكدة",win:"ربح مؤكد",loss:"خسارة مؤكدة",draw:"تعادل مؤكد",rejected:"طلب مرفوض"};
 function renderReal(){
@@ -155,6 +156,18 @@ $("realStart").onclick=async()=>{
 $("realStop").onclick=async()=>{busy(true);let error;try{render(await api("/stop",{}));}catch(e){error=e.message;}finally{busy(false);if(error)$("realNotice").textContent=error;}};
 
 function busy(on){requesting=on;$("start").disabled=on||lockedSession(current);$("stop").disabled=on||!current?.running||current?.execution?.mode==="real";renderReal();}
+const settingsKey = id => "bt5ab:confirmed-settings:" + id;
+function rememberSettings(member){
+ if(!member.settingsSaved)return;
+ try{localStorage.setItem(settingsKey(member.id),JSON.stringify(member.settings));}catch{}
+}
+async function restoreSettings(member){
+ if(member.status!=="approved"||member.settingsSaved||lockedSession(member))return member;
+ let backup;
+ try{backup=JSON.parse(localStorage.getItem(settingsKey(member.id)));}catch{return member;}
+ if(!backup)return member;
+ try{return await api("/settings/restore",backup);}catch{return member;}
+}
 async function save(){const d=await api("/settings",config());dirty=false;render(d,true);$("settingsMessage").textContent="تم الحفظ";}
 $("settings").onsubmit=async e=>{e.preventDefault();if(requesting)return;busy(true);try{await save();}catch(e){$("settingsMessage").textContent=e.message;}finally{busy(false);}};
 $("start").onclick=async()=>{if(requesting||!$("settings").reportValidity())return;busy(true);try{if(dirty)await save();render(await api("/start",{}),true);}catch(e){$("notice").textContent=e.message;}finally{busy(false);}};
