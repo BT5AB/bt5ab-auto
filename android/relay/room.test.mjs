@@ -1,0 +1,32 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {room,service,digest} from './server.mjs';
+const boss='test-only-owner-123456789',client='a'.repeat(32);
+test('device approval, expiry, role separation, no balance/credentials in alerts, revocation',()=>{
+ let time=30000;
+ const api=room(digest(boss),()=>time),ask=api('/join',client)[1];
+ assert.equal(ask.allowed,false);
+ assert.equal(api('/next',client)[0],403);
+ assert.equal(api('/members',client)[0],403);
+ const event={issued:time,symbol:'R_100',side:'CALL',mode:'demo',balance:999,account:'hidden'};
+ assert.equal(api('/publish',client,event)[0],403);
+ assert.equal(api('/allow',boss,{code:ask.code,allowed:true})[0],200);
+ assert.equal(api('/publish',boss,{...event,symbol:'BAD'})[0],400);
+ assert.equal(api('/publish',boss,event)[0],200);
+ assert.equal(api('/publish',boss,event)[0],409);
+ const next=api('/next',client)[1].event;
+ assert.equal(next.symbol,'R_100');assert.equal(next.account,undefined);assert.equal(next.balance,undefined);
+ time+=10000;
+ assert.equal(api('/next',client)[1].event,null);
+ assert.equal(api('/publish',boss,event)[0],400);
+ api('/allow',boss,{code:ask.code,allowed:false});
+ assert.equal(api('/next',client)[0],403);
+ api('/stop',boss);assert.equal(api('/members',boss)[1].members.length,0);
+});
+test('http startup, health and auth',async t=>{
+ const server=service(digest(boss)).listen(0,'127.0.0.1');t.after(()=>server.close());
+ await new Promise(r=>server.once('listening',r));
+ const url='http://127.0.0.1:'+server.address().port;
+ assert.equal((await (await fetch(url+'/health')).json()).brokerAccess,false);
+ assert.equal((await fetch(url+'/members',{method:'POST',headers:{'Content-Type':'application/json'}})).status,401);
+});
