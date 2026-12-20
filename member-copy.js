@@ -23,7 +23,7 @@ const eq=(a,b)=>timingSafeEqual(Buffer.from(hash(a),"hex"),Buffer.from(hash(b),"
 const passwordHash=(p,salt)=>scryptSync(p,salt,64).toString("hex");
 const stamp=c=>Date.parse(c.datetime.replace(" ","T")+"Z");
 
-export function createMemberCopy({file,adminKey="",adminPassword="",clock=Date.now,scan,loadCandles,gateway,readChart,loadChart}={}){
+export function createMemberCopy({file,adminKey="",adminPassword="",clock=Date.now,scan,loadCandles,gateway,readChart,loadChart,readAlpacaPaper}={}){
  let members=Object.create(null);
  if(file){try{Object.assign(members,JSON.parse(readFileSync(file,"utf8")));}catch(e){if(e.code!=="ENOENT")throw e;}}
  const runtime=new Map(),tokens=new Map(),busy=new Set();
@@ -205,8 +205,13 @@ export function createMemberCopy({file,adminKey="",adminPassword="",clock=Date.n
   if(!gateway?.demoAccount)throw err("موصّل الحساب التجريبي غير مهيأ",503);
   return gateway.demoAccount(id,member.settings.platform);
  }
+ async function alpacaPaperAccount(id){
+  approved(id);
+  if(!readAlpacaPaper)throw err("اتصال Alpaca Paper غير مهيأ.",503);
+  return readAlpacaPaper(id);
+ }
  function tickAll(){for(const [id,m] of Object.entries(members))if((m.running&&m.status==="approved")||pending(m)||realPending(m))void tick(id);}
- return {register,login,adminLogin,authenticate,logout:token=>tokens.delete(hash(token||"")),list,activate,view,chart,demoAccount,settings,start,startReal,stop,tick,tickAll};
+ return {register,login,adminLogin,authenticate,logout:token=>tokens.delete(hash(token||"")),list,activate,view,chart,demoAccount,alpacaPaperAccount,settings,start,startReal,stop,tick,tickAll};
 }
 
 export function mountMemberCopy(app,{service}){
@@ -231,6 +236,7 @@ export function mountMemberCopy(app,{service}){
  route("post","/logout",null,(req,res)=>{service.logout(cookie(req));setCookie(req,res,"");return {ok:true};});
  route("post","/admin-logout",null,(req,res)=>{service.logout(cookie(req,"admin"));setCookie(req,res,"","admin");return {ok:true};});
  route("get","/me","member",(_q,_r,s)=>service.view(s.id));
+ route("get","/alpaca-paper-account","member",(_q,_r,s)=>service.alpacaPaperAccount(s.id),true);
  route("get","/demo-account","member",(_q,_r,s)=>service.demoAccount(s.id),true);
  route("get","/chart","member",(q,_r,s)=>service.chart(s.id,q.query.symbol));
  route("post","/chart/refresh","member",(q,_r,s)=>service.chart(s.id,q.body.symbol,true));

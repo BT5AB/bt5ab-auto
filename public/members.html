@@ -38,6 +38,8 @@
 <p class="muted">افحص اتصال المنصّة المحفوظة ورصيد حساب Demo لدى الوسيط.</p>
 <button id="checkDemo" type="button">تحقّق من الحساب التجريبي</button>
 <p id="demoAccountStatus" role="status"></p>
+<button id="checkAlpacaPaper" type="button">تحقّق من رصيد Alpaca Paper</button>
+<p id="alpacaPaperStatus" role="status"></p>
 </section>
 <section class="panel" id="realPanel">
 <div class="heading"><div><h2>التنفيذ الحقيقي</h2><p class="muted small">حساب العضو نفسه · اتصال بمنفّذ معتمد · تأكيد كل صفقة ونتيجتها</p></div><span id="realConnection" class="status off">غير مهيأ</span></div>
@@ -73,6 +75,6 @@
 </section>
 <section id="admin" class="panel" hidden><div class="heading"><div><h1>إدارة الأعضاء</h1><p class="muted">تفعيل رقم كل عضو أو رفضه أو إيقاف وصوله.</p></div><button id="adminRefresh">تحديث</button></div><p id="adminError" class="error" role="alert"></p><div class="table-scroll"><table><thead><tr><th>رقم الحساب</th><th>الحالة</th><th>تاريخ التسجيل</th><th>إدارة التفعيل</th></tr></thead><tbody id="members"></tbody></table><p id="membersEmpty" class="empty">لا توجد طلبات تسجيل.</p></div></section>
 </main>
-<script type="module" src="/members-ui.js?v=4"></script>
+<script type="module" src="/members-ui.js?v=5"></script>
 </body>
 </html>

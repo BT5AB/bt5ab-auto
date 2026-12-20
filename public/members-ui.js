@@ -179,3 +179,18 @@ $("checkDemo").onclick=async()=>{
   button.disabled=false;
  }
 };
+
+$("checkAlpacaPaper").onclick=async()=>{
+ const button=$("checkAlpacaPaper");
+ const status=$("alpacaPaperStatus");
+ button.disabled=true;
+ status.textContent="جارٍ قراءة رصيد Alpaca Paper…";
+ try{
+  const account=await api("/alpaca-paper-account");
+  status.textContent="الرصيد النقدي التجريبي لدى Alpaca "+fmt(account.balance);
+ }catch(error){
+  status.textContent=error.message;
+ }finally{
+  button.disabled=false;
+ }
+};
