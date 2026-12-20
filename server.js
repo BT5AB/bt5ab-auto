@@ -167,6 +167,7 @@ const memberService=createMemberCopy({
   gateway,readChart,
   readAlpacaPaper:createAlpacaPaper(alpacaConfig),
   alpacaOrders:createAlpacaPaperOrders(alpacaConfig),
+  quotexPreferenceMemberId:process.env.BT5AB_QUOTEX_DEFAULT_MEMBER_ID,
   loadChart:(platform,symbol)=>scanBudget(chartKey(platform,symbol,"1min"),()=>analyzeSymbol(symbol,"1min",platform)),
   file:process.env.BT5AB_MEMBERS_FILE||path.join(__dirname,".data","members.json"),
   adminKey:process.env.BT5AB_ADMIN_KEY||"",

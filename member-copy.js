@@ -24,9 +24,16 @@ const eq=(a,b)=>timingSafeEqual(Buffer.from(hash(a),"hex"),Buffer.from(hash(b),"
 const passwordHash=(p,salt)=>scryptSync(p,salt,64).toString("hex");
 const stamp=c=>Date.parse(c.datetime.replace(" ","T")+"Z");
 
-export function createMemberCopy({file,adminKey="",adminPassword="",clock=Date.now,scan,loadCandles,gateway,readChart,loadChart,readAlpacaPaper,alpacaOrders}={}){
+export function createMemberCopy({file,adminKey="",adminPassword="",clock=Date.now,scan,loadCandles,gateway,readChart,loadChart,readAlpacaPaper,alpacaOrders,quotexPreferenceMemberId}={}){
  let members=Object.create(null);
  if(file){try{Object.assign(members,JSON.parse(readFileSync(file,"utf8")));}catch(e){if(e.code!=="ENOENT")throw e;}}
+ const memberDefaults=id=>id===quotexPreferenceMemberId
+  ? {...presets(),platform:"Quotex",pairs:[...QX_REFERENCE_OTC]}
+  : presets();
+ const matches=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+ for(const m of Object.values(members)){
+  if(!m.settingsSaved&&matches(m.settings,presets()))m.settings=memberDefaults(m.id);
+ }
  const runtime=new Map(),tokens=new Map(),busy=new Set();
  const save=()=>{if(file){mkdirSync(dirname(file),{recursive:true,mode:0o700});writeFileSync(file+".tmp",JSON.stringify(members),{mode:0o600});renameSync(file+".tmp",file);}};
  const alpacaSession=createAlpacaPaperSession({orders:alpacaOrders,save,clock});
@@ -43,7 +50,7 @@ export function createMemberCopy({file,adminKey="",adminPassword="",clock=Date.n
   if(members[id])throw err("هذا الرقم مسجل مسبقاً. سجّل الدخول.",409);
   if(Object.keys(members).length>=2000)throw err("الحد الأقصى للأعضاء",503);
   const salt=randomBytes(16).toString("hex");
-  members[id]={id,status:"pending",salt,passwordHash:passwordHash(password,salt),createdAt:clock(),settings:presets(),history:[],running:false,net:0,step:0,notice:"بانتظار موافقة الإدارة"};
+  members[id]={id,status:"pending",salt,passwordHash:passwordHash(password,salt),createdAt:clock(),settings:memberDefaults(id),history:[],running:false,net:0,step:0,notice:"بانتظار موافقة الإدارة"};
   save();return issue(id,"member");
  }
  function login(id,password){
@@ -64,7 +71,7 @@ export function createMemberCopy({file,adminKey="",adminPassword="",clock=Date.n
   if(status!=="approved"){m.sessionVersion=(m.sessionVersion||0)+1;m.running=false;runtime.delete(id);m.notice="تم إيقاف تفعيل العضو";}
   save();
  }
- const hasSavedSettings=m=>m.settingsSaved===true||JSON.stringify(m.settings)!==JSON.stringify(presets());
+ const hasSavedSettings=m=>m.settingsSaved===true||(!matches(m.settings,presets())&&!matches(m.settings,memberDefaults(m.id)));
  function view(id){const m=get(id);return {id:m.id,status:m.status,settings:m.settings,settingsSaved:hasSavedSettings(m),history:m.history,running:m.running,net:m.net,step:m.step,notice:m.notice,sessionStart:m.sessionStart??null,radar:m.radar??{},execution:{available:Boolean(gateway?.enabled(m.settings.platform)),mode:m.mode||"paper",realHistory:m.realHistory||[],realNet:m.realNet||0,realBalance:m.realBalance??null}};}
  async function chart(id,symbol,refresh=false){
   const m=approved(id),s=m.settings;
