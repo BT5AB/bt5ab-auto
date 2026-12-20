@@ -33,7 +33,7 @@ export function createAlpacaPaperSession({orders,save,clock=Date.now}) {
         if (!exit && !active.exitSent) {
           active.exitSent = true;
           save();
-          await orders.submit(id,active.exitId,"sell",entry.filled_qty);
+          await orders.submit(id,active.exitId,"sell",active.symbol||"BTC/USD",entry.filled_qty);
           return;
         }
         if (!exit || !terminal.has(exit.status)) return;
@@ -44,39 +44,49 @@ export function createAlpacaPaperSession({orders,save,clock=Date.now}) {
         return;
       }
       session.nextAt = clock() + retryMs;
-      const values = await orders.candles(id);
+      const series = await orders.candles(id);
       const checkedAt = clock();
-      const candles = closedCandles(values,"1min",checkedAt);
       if (!session.running || member.status !== "approved") return;
-      const last = candles.at(-1);
-      const lastClose = last ? Date.parse(last.datetime.replace(" ","T")+"Z")+minuteMs : 0;
       session.lastCheckedAt = checkedAt;
-      if (candles.length < 60 || checkedAt-lastClose>minuteMs) {
-        session.notice = "بانتظار شموع BTC/USD حديثة من Alpaca";
-        save();
-        return;
+      session.checkedCandles ??= {};
+      let fresh = 0;
+      let analyzed = 0;
+      let chosen = null;
+      for (const [symbol,values] of Object.entries(series)) {
+        const candles = closedCandles(values,"1min",checkedAt);
+        if (candles.length < 60) continue;
+        const lastClose = Date.parse(candles.at(-1).datetime.replace(" ","T")+"Z")+minuteMs;
+        if (checkedAt-lastClose>minuteMs) continue;
+        fresh++;
+        if (session.checkedCandles[symbol] >= lastClose) continue;
+        session.checkedCandles[symbol] = lastClose;
+        analyzed++;
+        if (!chosen && selectedDirection(analyze(candles).votes,member.settings.strategies)==="CALL") {
+          chosen = {symbol,lastClose};
+        }
       }
-      if (session.lastCandleAt === lastClose) return;
-      session.lastCandleAt = lastClose;
-      session.nextAt = Math.max(checkedAt+5_000,lastClose+minuteMs+5_000);
-      if (selectedDirection(analyze(candles).votes,member.settings.strategies)!=="CALL") {
-        session.notice = "تم تحليل آخر شمعة · المؤشرات لم تعطِ إشارة شراء";
+      if (fresh === Object.keys(series).length) {
+        session.nextAt = Math.floor(checkedAt/minuteMs)*minuteMs+minuteMs+5_000;
+      }
+      if (!chosen) {
+        if (!fresh) session.notice = "بانتظار شموع حديثة من Alpaca";
+        else if (analyzed) session.notice = "تم فحص الأزواج المتاحة · ما ظهرت إشارة شراء";
         save();
         return;
       }
       if (await orders.hasExposure(id)) {
         session.running = false;
-        session.notice = "يوجد أمر أو مركز BTC/USD في Alpaca Paper. توقفت الفرص الجديدة.";
+        session.notice = "يوجد أمر أو مركز على أحد الأزواج في Alpaca Paper. توقفت الفرص الجديدة.";
         save();
         return;
       }
-      if (!session.running || member.status !== "approved") return;
+      if (!session.running || member.status !== "approved" || clock()-chosen.lastClose>minuteMs) return;
       const token = randomUUID();
-      const intent = {entryId:"bt5ab-in-"+token,exitId:"bt5ab-out-"+token,at:clock()};
+      const intent = {entryId:"bt5ab-in-"+token,exitId:"bt5ab-out-"+token,at:clock(),symbol:chosen.symbol};
       session.active = intent;
       session.notice = "بانتظار تأكيد أمر الشراء من Alpaca Paper";
       save();
-      await orders.submit(id,intent.entryId,"buy");
+      await orders.submit(id,intent.entryId,"buy",intent.symbol);
     } catch (error) {
       session.running = false;
       session.notice = session.active ? "تعذر تأكيد الأمر. توقفت الفرص الجديدة ويستمر فحصه لدى Alpaca." :

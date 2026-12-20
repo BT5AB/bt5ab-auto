@@ -28,7 +28,7 @@ export function createAlpacaPaper({memberId, keyId, secret, fetchImpl = fetch} =
 
 const paperURL = "https://paper-api.alpaca.markets/v2";
 const barsURL = "https://data.alpaca.markets/v1beta3/crypto/us/bars";
-export const paperSymbol = "BTC/USD";
+export const paperSymbols = ["BTC/USD","ETH/USD","SOL/USD"];
 
 export function createAlpacaPaperOrders({memberId, keyId, secret, fetchImpl = fetch} = {}) {
   const allowed = id => Boolean(memberId && id === memberId && keyId && secret);
@@ -48,29 +48,30 @@ export function createAlpacaPaperOrders({memberId, keyId, secret, fetchImpl = fe
   async function candles(id) {
     const url = new URL(barsURL);
     url.search = new URLSearchParams({
-      symbols:paperSymbol,timeframe:"1Min",limit:"150",sort:"desc",
+      symbols:paperSymbols.join(","),timeframe:"1Min",limit:"600",sort:"desc",
       start:new Date(Date.now()-180*60_000).toISOString()
     });
     const data = await request(id, url);
-    return (data.bars?.[paperSymbol] || []).map(bar => ({
+    return Object.fromEntries(paperSymbols.map(symbol=>[symbol,(data.bars?.[symbol] || []).map(bar => ({
       datetime:typeof bar.t === "string" ? bar.t.slice(0,19).replace("T"," ") : "",
       open:bar.o,high:bar.h,low:bar.l,close:bar.c
-    }));
+    }))]));
   }
   const find = (id, clientId) => request(id,
     paperURL+"/orders:by_client_order_id?"+new URLSearchParams({client_order_id:clientId}),null,true);
-  async function submit(id, clientId, side, qty) {
+  async function submit(id, clientId, side, symbol, qty) {
+    if (!paperSymbols.includes(symbol)) throw unavailable("زوج Alpaca Paper غير مدعوم.");
     const size = side === "buy" ? {notional:"20"} : {qty};
     return request(id, paperURL+"/orders", {
-      symbol:paperSymbol,side,type:"market",time_in_force:"gtc",client_order_id:clientId,...size
+      symbol,side,type:"market",time_in_force:"gtc",client_order_id:clientId,...size
     });
   }
   async function hasExposure(id) {
     const [positions, openOrders] = await Promise.all([
       request(id,paperURL+"/positions"),
-      request(id,paperURL+"/orders?status=open&symbols=BTCUSD")
+      request(id,paperURL+"/orders?"+new URLSearchParams({status:"open",symbols:paperSymbols.map(s=>s.replace("/","")).join(",")}))
     ]);
-    const sameSymbol = item => ["BTCUSD",paperSymbol].includes(item.symbol);
+    const sameSymbol = item => paperSymbols.some(symbol=>item.symbol===symbol||item.symbol===symbol.replace("/",""));
     return positions.some(sameSymbol) || openOrders.some(sameSymbol);
   }
   return {allowed,candles,find,submit,hasExposure};
