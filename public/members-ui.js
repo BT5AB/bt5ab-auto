@@ -33,7 +33,7 @@ function checkbox(val,checked){const label=document.createElement("label");label
 const picked=id=>[...$(id).querySelectorAll("input:checked")].map(x=>x.value);
 function updatePairs(selected){$("pairs").replaceChildren(...available().map(p=>checkbox(p,selected.includes(p))));filterPairs();lockPairs();}
 function filterPairs(){const q=$("pairSearch").value.toUpperCase();for(const l of $("pairs").children)l.hidden=!l.textContent.toUpperCase().includes(q);}
-function lockPairs(){const n=picked("pairs").length;$("pairCount").textContent=n+" / 25";for(const i of $("pairs").querySelectorAll("input"))i.disabled=Boolean(lockedSession(current)||(n>=25&&!i.checked));}
+function lockPairs(){const locked=Boolean(lockedSession(current));$("pairCount").textContent=picked("pairs").length+" / "+available().length;$("allPairs").disabled=locked;for(const i of $("pairs").querySelectorAll("input"))i.disabled=locked;}
 function preview(){const n=Number($("multipliers").value),s=Number($("stake").value);$("stakePreview").textContent=Array.from({length:n+1},(_,i)=>fmt(s*2**i)).join(" → ");}
 function applySettings(s){$("platform").value=s.platform;$("startBalance").value=s.balance;for(const k of ["stake","multipliers","takeProfit","stopLoss"])$(k).value=s[k];$("strategies").replaceChildren(...strategies.map(x=>checkbox(x,s.strategies.includes(x))));updatePairs(s.pairs);preview();dirty=false;}
 function config(){return {platform:$("platform").value,pairs:picked("pairs"),strategies:picked("strategies"),stake:Number($("stake").value),multipliers:Number($("multipliers").value),balance:Number($("startBalance").value),takeProfit:Number($("takeProfit").value),stopLoss:Number($("stopLoss").value)};}
@@ -41,6 +41,12 @@ $("settings").oninput=()=>{dirty=true;$("settingsMessage").textContent="تغيي
 $("platform").onchange=()=>updatePairs([]);
 $("pairSearch").oninput=e=>{e.stopPropagation();filterPairs();};
 $("pairs").onchange=lockPairs;
+$("allPairs").onclick=()=>{
+ if(lockedSession(current))return;
+ updatePairs(available());
+ dirty=true;
+ $("settingsMessage").textContent="تغييرات غير محفوظة";
+};
 function row(values){const tr=document.createElement("tr");for(const [text,cls] of values){const td=document.createElement("td");td.textContent=text;if(cls)td.className=cls;tr.append(td);}return tr;}
 function render(m,force=false){
  const prior=current;current=m;

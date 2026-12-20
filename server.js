@@ -2,7 +2,6 @@ import express from "express";
 import { analyze, closedCandles, AnalysisError } from "./analysis.js";
 import dotenv from "dotenv";
 import { ALL_PAIRS } from "./public/pairs.js";
-import { replayMarket } from "./market-replay.js";
 import { createScanBudget } from "./scan-budget.js";
 import { createAutoDemoCopy } from "./auto-demo-copy.js";
 import { createMarketFeed, MarketFeedError } from "./market-feed.js";
@@ -116,18 +115,6 @@ app.get("/api/analyze", async (req, res) => {
 });
 
 const scanBudget = createScanBudget();
-app.get("/api/market-replay", async (_req, res) => {
-  res.set("Cache-Control", "no-store");
-  const symbol = "EUR/USD";
-  try {
-    const packet = await scanBudget("replay:"+symbol,()=>getForex(symbol,"1min",200));
-    const rounds = replayMarket(packet.values);
-    if (!rounds.length) return res.status(503).json({error:"شموع الفاصل الزمني غير كافية للاختبار."});
-    res.json({symbol, source:packet.source, rounds});
-  } catch {
-    res.status(503).json({error:"بيانات الفوركس غير متاحة حالياً. حاول تحديث الصفحة لاحقاً."});
-  }
-});
 app.get("/api/auto-scan", async (req,res) => {
   const symbols = [...new Set(String(req.query.symbols||"").split(","))];
   const interval = String(req.query.interval||"5min");

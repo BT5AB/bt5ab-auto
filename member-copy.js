@@ -15,7 +15,7 @@ const err=(message,code=400)=>Object.assign(new Error(message),{status:code});
 export function validateSettings(s){
  const numeric=(x,min,max,integer=false)=>typeof x==="number"&&Number.isFinite(x)&&x>=min&&x<=max&&(!integer||Number.isInteger(x));
  const valid=(a,allowed,min,max)=>Array.isArray(a)&&a.length>=min&&a.length<=max&&new Set(a).size===a.length&&a.every(x=>allowed.includes(x));
- if(!s||!valid(s.pairs,pairsFor(s.platform),1,25)||!valid(s.strategies,STRATEGIES,2,6)||!numeric(s.stake,1,10000)||!numeric(s.multipliers,0,3,true)||!numeric(s.takeProfit,0,100)||!numeric(s.stopLoss,0,100)||!numeric(s.balance,1,1000000)||s.stake>s.balance)throw err("تحقق من الإعدادات والأزواج والمؤشرات.");
+ if(!s||!valid(s.pairs,pairsFor(s.platform),1,pairsFor(s.platform).length)||!valid(s.strategies,STRATEGIES,2,6)||!numeric(s.stake,1,10000)||!numeric(s.multipliers,0,3,true)||!numeric(s.takeProfit,0,100)||!numeric(s.stopLoss,0,100)||!numeric(s.balance,1,1000000)||s.stake>s.balance)throw err("تحقق من الإعدادات والأزواج والمؤشرات.");
  return {platform:s.platform,pairs:[...s.pairs],strategies:[...s.strategies],stake:money(s.stake),multipliers:s.multipliers,takeProfit:s.takeProfit,stopLoss:s.stopLoss,balance:money(s.balance)};
 }
 const hash=x=>createHash("sha256").update(String(x)).digest("hex");
