@@ -68,22 +68,22 @@ export function createAlpacaPaperOrders({memberId, keyId, secret, fetchImpl = fe
   }
   const canonical = symbol => paperSymbols.find(pair=>symbol===pair||symbol===pair.replace("/",""));
   const positions = id => request(id,paperURL+"/positions");
-  const relevantOrders = (id,status) => request(id,paperURL+"/orders?"+new URLSearchParams({
-    status,limit:"50",symbols:paperSymbols.map(s=>s.replace("/","")).join(",")
+  const listOrders = (id,status) => request(id,paperURL+"/orders?"+new URLSearchParams({
+    status,limit:"50",direction:"desc"
   }));
   async function availableQty(id,symbol) {
     const position = (await positions(id)).find(item=>canonical(item.symbol)===symbol&&item.side==="long");
     return position ? position.qty_available ?? position.qty : null;
   }
   async function inspectExposure(id) {
-    const [allPositions, openOrders] = await Promise.all([positions(id),relevantOrders(id,"open")]);
+    const [allPositions, openOrders] = await Promise.all([positions(id),listOrders(id,"open")]);
     const relevant = allPositions.filter(item=>canonical(item.symbol));
     if (openOrders.some(item=>canonical(item.symbol))) return {blocked:true};
     if (!relevant.length) return {blocked:false};
     if (relevant.length!==1||relevant[0].side!=="long") return {blocked:true};
     const position = relevant[0];
     const symbol = canonical(position.symbol);
-    const recent = (await relevantOrders(id,"closed")).find(item=>
+    const recent = (await listOrders(id,"all")).find(item=>
       canonical(item.symbol)===symbol&&Number(item.filled_qty)>0);
     if (recent?.side!=="buy"||recent.status!=="filled"||
         !/^bt5ab-in-[a-f0-9-]{36}$/.test(recent.client_order_id||""))return {blocked:true};
