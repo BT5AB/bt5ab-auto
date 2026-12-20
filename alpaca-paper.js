@@ -42,12 +42,15 @@ export function createAlpacaPaperOrders({memberId, keyId, secret, fetchImpl = fe
       ...(body ? {body:JSON.stringify(body)} : {})
     });
     if (allowMissing && response.status === 404) return null;
-    if (!response.ok) throw unavailable("لم يؤكّد Alpaca Paper الطلب.");
+    if (!response.ok) throw unavailable("لم يؤكّد Alpaca Paper الطلب (HTTP "+response.status+").");
     return response.json();
   }
   async function candles(id) {
     const url = new URL(barsURL);
-    url.search = new URLSearchParams({symbols:paperSymbol,timeframe:"1Min",limit:"150",sort:"desc"});
+    url.search = new URLSearchParams({
+      symbols:paperSymbol,timeframe:"1Min",limit:"150",sort:"desc",
+      start:new Date(Date.now()-180*60_000).toISOString()
+    });
     const data = await request(id, url);
     return (data.bars?.[paperSymbol] || []).map(bar => ({
       datetime:typeof bar.t === "string" ? bar.t.slice(0,19).replace("T"," ") : "",

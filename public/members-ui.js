@@ -213,7 +213,7 @@ function showAlpacaSession(session){
  const last=session.history[0];
  const receipt=last?.exitStatus||last?.entryStatus;
  $("alpacaSessionStatus").textContent=(session.running?"قيد التشغيل · ":"متوقف · ")+
-  session.notice+(session.active?" · أمر قيد المتابعة":"")+(receipt?" · آخر حالة في Alpaca "+receipt:"");
+  session.notice+(session.lastCheckedAt?" · آخر فحص "+shortDate(session.lastCheckedAt):"")+(session.active?" · أمر قيد المتابعة":"")+(receipt?" · آخر حالة في Alpaca "+receipt:"");
 }
 async function updateAlpacaSession(action){
  try{

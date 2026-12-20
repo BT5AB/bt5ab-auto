@@ -2,8 +2,9 @@ import {randomUUID} from "node:crypto";
 import {analyze,closedCandles} from "./analysis.js";
 import {selectedDirection} from "./public/market-auto.js";
 
-const scanMs = 6 * 60_000;
-const holdMs = 60_000;
+const minuteMs = 60_000;
+const retryMs = 15_000;
+const holdMs = minuteMs;
 const terminal = new Set(["filled","canceled","expired","rejected"]);
 const validQty = qty => typeof qty === "string" && /^\d+(\.\d+)?$/.test(qty) && Number(qty)>0;
 
@@ -42,15 +43,24 @@ export function createAlpacaPaperSession({orders,save,clock=Date.now}) {
         save();
         return;
       }
+      session.nextAt = clock() + retryMs;
+      const values = await orders.candles(id);
       const checkedAt = clock();
-      session.nextAt = checkedAt + scanMs;
-      const candles = closedCandles(await orders.candles(id),"1min",clock());
+      const candles = closedCandles(values,"1min",checkedAt);
       if (!session.running || member.status !== "approved") return;
       const last = candles.at(-1);
-      const lastClose = last ? Date.parse(last.datetime.replace(" ","T")+"Z")+holdMs : 0;
-      if (candles.length < 60 || clock()-lastClose>holdMs ||
-          selectedDirection(analyze(candles).votes,member.settings.strategies)!=="CALL") {
-        session.notice = "بانتظار إشارة صعود وبيانات حديثة";
+      const lastClose = last ? Date.parse(last.datetime.replace(" ","T")+"Z")+minuteMs : 0;
+      session.lastCheckedAt = checkedAt;
+      if (candles.length < 60 || checkedAt-lastClose>minuteMs) {
+        session.notice = "بانتظار شموع BTC/USD حديثة من Alpaca";
+        save();
+        return;
+      }
+      if (session.lastCandleAt === lastClose) return;
+      session.lastCandleAt = lastClose;
+      session.nextAt = Math.max(checkedAt+5_000,lastClose+minuteMs+5_000);
+      if (selectedDirection(analyze(candles).votes,member.settings.strategies)!=="CALL") {
+        session.notice = "تم تحليل آخر شمعة · المؤشرات لم تعطِ إشارة شراء";
         save();
         return;
       }
@@ -67,10 +77,10 @@ export function createAlpacaPaperSession({orders,save,clock=Date.now}) {
       session.notice = "بانتظار تأكيد أمر الشراء من Alpaca Paper";
       save();
       await orders.submit(id,intent.entryId,"buy");
-    } catch {
+    } catch (error) {
       session.running = false;
       session.notice = session.active ? "تعذر تأكيد الأمر. توقفت الفرص الجديدة ويستمر فحصه لدى Alpaca." :
-        "تعذر الاتصال بـ Alpaca Paper. توقفت الجلسة.";
+        (error.status===503 ? error.message : "تعذر الاتصال بـ Alpaca Paper.")+" توقفت الجلسة.";
       save();
     } finally {
       busy.delete(id);
