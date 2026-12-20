@@ -30,10 +30,20 @@ export function createAlpacaPaperSession({orders,save,clock=Date.now}) {
         const filledAt = Date.parse(entry.filled_at || entry.updated_at);
         if (!Number.isFinite(filledAt) || clock() < filledAt + holdMs) return;
         const exit = await orders.find(id, active.exitId);
-        if (!exit && !active.exitSent) {
-          active.exitSent = true;
+        if (!exit && !(active.exitRetryAt>clock())) {
+          const symbol = active.symbol||"BTC/USD";
+          const available = await orders.availableQty(id,symbol);
+          if (!validQty(available)) {
+            session.running = false;
+            active.exitRetryAt = clock()+60_000;
+            session.notice = "Alpaca لم يؤكد كمية متاحة للبيع";
+            save();
+            return;
+          }
+          const qty = Number(available)<Number(entry.filled_qty) ? available : entry.filled_qty;
+          active.exitRetryAt = clock()+60_000;
           save();
-          await orders.submit(id,active.exitId,"sell",active.symbol||"BTC/USD",entry.filled_qty);
+          await orders.submit(id,active.exitId,"sell",symbol,qty);
           return;
         }
         if (!exit || !terminal.has(exit.status)) return;
@@ -44,6 +54,23 @@ export function createAlpacaPaperSession({orders,save,clock=Date.now}) {
         return;
       }
       session.nextAt = clock() + retryMs;
+      if (!session.exposureChecked) {
+        session.exposureChecked = true;
+        const exposure = await orders.inspectExposure(id);
+        if (!session.running || member.status !== "approved") return;
+        if (exposure.recover) {
+          session.active = exposure.recover;
+          session.notice = "استُعيد أمر الشراء المؤكد من Alpaca Paper";
+          save();
+          return;
+        }
+        if (exposure.blocked) {
+          session.running = false;
+          session.notice = "يوجد مركز أو أمر مفتوح في Alpaca Paper يحتاج مراجعة";
+          save();
+          return;
+        }
+      }
       const series = await orders.candles(id);
       const checkedAt = clock();
       if (!session.running || member.status !== "approved") return;
@@ -74,7 +101,7 @@ export function createAlpacaPaperSession({orders,save,clock=Date.now}) {
         save();
         return;
       }
-      if (await orders.hasExposure(id)) {
+      if ((await orders.inspectExposure(id)).blocked) {
         session.running = false;
         session.notice = "يوجد أمر أو مركز على أحد الأزواج في Alpaca Paper. توقفت الفرص الجديدة.";
         save();

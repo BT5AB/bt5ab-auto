@@ -238,7 +238,7 @@ export function createMemberCopy({file,adminKey="",adminPassword="",clock=Date.n
   if(!alpacaOrders?.allowed(id))throw err("اتصال Alpaca Paper غير مهيأ لهذا الحساب.",503);
   member.alpacaPaper??={running:false,active:null,history:[],nextAt:0};
   const session=member.alpacaPaper;
-  if(running&&!session.running&&!session.active)session.nextAt=clock();
+  if(running&&!session.running&&!session.active){session.nextAt=clock();session.exposureChecked=false;}
   session.running=running;
   session.notice=running?"بانتظار فرصة Alpaca Paper":"توقفت الفرص الجديدة";
   save();

@@ -66,13 +66,33 @@ export function createAlpacaPaperOrders({memberId, keyId, secret, fetchImpl = fe
       symbol,side,type:"market",time_in_force:"gtc",client_order_id:clientId,...size
     });
   }
-  async function hasExposure(id) {
-    const [positions, openOrders] = await Promise.all([
-      request(id,paperURL+"/positions"),
-      request(id,paperURL+"/orders?"+new URLSearchParams({status:"open",symbols:paperSymbols.map(s=>s.replace("/","")).join(",")}))
-    ]);
-    const sameSymbol = item => paperSymbols.some(symbol=>item.symbol===symbol||item.symbol===symbol.replace("/",""));
-    return positions.some(sameSymbol) || openOrders.some(sameSymbol);
+  const canonical = symbol => paperSymbols.find(pair=>symbol===pair||symbol===pair.replace("/",""));
+  const positions = id => request(id,paperURL+"/positions");
+  const relevantOrders = (id,status) => request(id,paperURL+"/orders?"+new URLSearchParams({
+    status,limit:"50",symbols:paperSymbols.map(s=>s.replace("/","")).join(",")
+  }));
+  async function availableQty(id,symbol) {
+    const position = (await positions(id)).find(item=>canonical(item.symbol)===symbol&&item.side==="long");
+    return position ? position.qty_available ?? position.qty : null;
   }
-  return {allowed,candles,find,submit,hasExposure};
+  async function inspectExposure(id) {
+    const [allPositions, openOrders] = await Promise.all([positions(id),relevantOrders(id,"open")]);
+    const relevant = allPositions.filter(item=>canonical(item.symbol));
+    if (openOrders.some(item=>canonical(item.symbol))) return {blocked:true};
+    if (!relevant.length) return {blocked:false};
+    if (relevant.length!==1||relevant[0].side!=="long") return {blocked:true};
+    const position = relevant[0];
+    const symbol = canonical(position.symbol);
+    const recent = (await relevantOrders(id,"closed")).find(item=>
+      canonical(item.symbol)===symbol&&Number(item.filled_qty)>0);
+    if (recent?.side!=="buy"||recent.status!=="filled"||
+        !/^bt5ab-in-[a-f0-9-]{36}$/.test(recent.client_order_id||""))return {blocked:true};
+    const qty=Number(position.qty), bought=Number(recent.filled_qty);
+    if (!(qty>=bought*0.99&&qty<=bought)) return {blocked:true};
+    const entryId=recent.client_order_id;
+    const exitId=entryId.replace("bt5ab-in-","bt5ab-out-");
+    if (await find(id,exitId)) return {blocked:true};
+    return {blocked:true,recover:{entryId,exitId,symbol,at:Date.parse(recent.filled_at)}};
+  }
+  return {allowed,candles,find,submit,availableQty,inspectExposure};
 }
