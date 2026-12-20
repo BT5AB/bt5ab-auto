@@ -5,7 +5,14 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>تدريب OTC الآلي | BT5AB</title>
 <link rel="stylesheet" href="/bt5ab-gold.css">
-<script type="module" src="/otc-training-ui.js"></script>
+<script type="module" src="/otc-training-ui.js?v=2"></script>
+<style>
+.training-rounds { list-style: none; padding: 0; display: grid; gap: .75rem; }
+.training-rounds li { padding: .85rem; border: 1px solid var(--line); border-radius: .75rem; }
+.training-rounds h3 { margin: 0 0 .35rem; overflow-wrap: anywhere; }
+.training-rounds p { margin: .2rem 0; }
+.training-rounds .outcome { color: var(--gold-light); font-weight: 700; }
+</style>
 </head>
 <body>
 <main class="wrap">
@@ -15,12 +22,8 @@
 <p>تُفتح صفقة تدريبية كل ٦ دقائق وتُسوّى بعد دقيقة، بالتناوب على قوائم أزواج Pocket Option وQuotex المتاحة في BT5AB.</p>
 <p>الأسعار والنتائج مولّدة للتدريب. مبلغ الجولة وحدة تدريبية واحدة وعائد الفوز الافتراضي ٩٠٪، ولا توجد أموال أو أوامر عند أي وسيط.</p>
 <p id="next"></p>
-<div class="table-scroll">
-<table aria-label="آخر عشر جولات تدريبية">
-<thead><tr><th>الدخول</th><th>قائمة الأزواج</th><th>الزوج</th><th>الاتجاه</th><th>النتيجة</th><th>الصافي التدريبي</th></tr></thead>
-<tbody></tbody>
-</table>
-</div>
+<h2>آخر عشر جولات تدريبية</h2>
+<ul id="trainingRounds" class="training-rounds"></ul>
 </section>
 </main>
 </body>
