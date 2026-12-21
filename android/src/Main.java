@@ -80,6 +80,10 @@ public class Main extends Activity {
         Button back=new Button(this);back.setText("BT5AB  ×");back.setOnClickListener(v->closePage());
         TextView title=new TextView(this);title.setTextColor(0xffffdc97);title.setText(host);title.setGravity(Gravity.CENTER);
         header.addView(back);header.addView(title,new LinearLayout.LayoutParams(0,-1,1));
+        if(url.equals("quotex")){
+            Button check=new Button(this);check.setText("فحص الشاشة");check.setTextSize(13);
+            check.setOnClickListener(v->screenCheck());header.addView(check);
+        }
         remote=web();
         remote.setWebViewClient(new WebViewClient(){
           @Override public boolean shouldOverrideUrlLoading(WebView w,WebResourceRequest r){
@@ -95,6 +99,52 @@ public class Main extends Activity {
         });
         root.addView(header,-1,dp(52));root.addView(remote,new LinearLayout.LayoutParams(-1,0,1));
         local.setVisibility(View.GONE);remote.loadUrl(address);
+    }
+    private String countLabel(int n){
+        return n==1?"ظاهر مرة واحدة":n>1?"أكثر من زر":"غير واضح";
+    }
+    private String present(JSONObject flags,String key){
+        return flags.optBoolean(key)?"ظاهر":"غير واضح";
+    }
+    private void screenCheck(){
+        final WebView w=remote;
+        final String address=w==null?null:w.getUrl();
+        if(address==null||!address.startsWith("https://quotex.com/")){
+            Toast.makeText(this,"افتحي شاشة التداول من موقع كيوتكس أولاً",Toast.LENGTH_LONG).show();return;
+        }
+        StringBuilder js=new StringBuilder();
+        try(BufferedReader r=new BufferedReader(new InputStreamReader(getAssets().open("screen-check.js"),StandardCharsets.UTF_8))){
+            String line;while((line=r.readLine())!=null)js.append(line).append('\n');
+        }catch(Exception e){Toast.makeText(this,"تعذر فتح الفحص",Toast.LENGTH_LONG).show();return;}
+        w.evaluateJavascript(js.toString(),raw->{
+            if(isFinishing()||isDestroyed()||remote!=w||!address.equals(w.getUrl()))return;
+            String report;
+            try{
+                if(raw==null||raw.length()>400)throw new JSONException("Unavailable");
+                JSONObject f=new JSONObject(raw);
+                boolean demo=f.getBoolean("demo"),real=f.getBoolean("real");
+                String type=demo==real?"غير واضح":demo?"تجريبي":"حقيقي";
+                report="تسمية الحساب · "+type+"\n"+
+                       "زوج OTC · "+present(f,"otc")+"\n"+
+                       "زر الصعود · "+countLabel(f.getInt("up"))+"\n"+
+                       "زر الهبوط · "+countLabel(f.getInt("down"))+"\n"+
+                       "عنوان المبلغ · "+present(f,"amountLabel")+"\n"+
+                       "عنوان الوقت · "+present(f,"timeLabel")+"\n"+
+                       "نص دقيقة واحدة · "+present(f,"minuteLabel")+"\n"+
+                       (f.optBoolean("overlap")?"تداخلت تسميات الاتجاهين.\n":"")+
+                       "الفحص يقرأ التسميات فقط. لم يتحقق من القيم أو يرسل صفقة.";
+            }catch(Exception e){
+                report="تعذّر فحص هذه الصفحة. افتحي شاشة التداول في كيوتكس وأغلقي نوافذ الدخول والقوائم ثم أعيدي الفحص. لم يُرسل أي أمر.";
+            }
+            final String safe=report;
+            new android.app.AlertDialog.Builder(this).setTitle("فحص شاشة كيوتكس").setMessage(safe)
+              .setPositiveButton("إغلاق",null)
+              .setNeutralButton("نسخ الملخّص",(d,i)->{
+                android.content.ClipboardManager manager=(android.content.ClipboardManager)getSystemService(CLIPBOARD_SERVICE);
+                manager.setPrimaryClip(android.content.ClipData.newPlainText("BT5AB",safe));
+                Toast.makeText(this,"نُسخ الملخّص",Toast.LENGTH_SHORT).show();
+              }).show();
+        });
     }
     private void closePage(){
         if(remote==null)return;
