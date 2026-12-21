@@ -1,0 +1,7 @@
+*.p12
+*.jks
+*.apk
+*.idsig
+*owner*.txt
+*password*.txt
+__pycache__/
