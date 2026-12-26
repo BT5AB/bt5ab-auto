@@ -147,6 +147,12 @@ public final class Engine {
         for(int v:votes){if(v==1)up++;else if(v==-1)down++;else if(v!=0)return 0;}
         return votes.length!=8?0:up>=6?1:down>=6?-1:0;
     }
+    static String riskError(long balance,long stake,long stop){
+        if(stake>stop)return "مبلغ الصفقة أكبر من وقف الخسارة.";
+        if(balance>0&&stop>balance)return "وقف الخسارة "+dollars(stop)+" $ أكبر من رصيد المحاكاة "+dollars(balance)+" $. راجع الرصيد أو خفّض الوقف.";
+        return "";
+    }
+    private static String dollars(long cents){return java.math.BigDecimal.valueOf(cents,2).toPlainString();}
     static long amountCents(String raw,boolean percent,long balance){
         java.math.BigDecimal n=new java.math.BigDecimal(raw.trim().replace('٫','.').replace(',','.'));
         if(n.signum()<=0||n.scale()>2||n.scale()<0||n.compareTo(java.math.BigDecimal.valueOf(percent?100:1000000))>0)

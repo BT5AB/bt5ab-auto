@@ -102,6 +102,7 @@ public class Main extends Activity {
         feedGeneration++;reading=false;posts=Collections.emptyList();feedState=feedRows=null;
         page=n;live=null;signal=null;root.removeAllViews();scroll=new ScrollView(this);body=stack();pad(body,17);
         scroll.addView(body);root.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
+        if(n==2){broker();return;}
         ImageView emblem=copyLogo(n==0?108:60);emblem.setBackground(panel(true));pad(emblem,3);
         TextView header=text("BT5 النسخ",15,SILVER);header.setGravity(Gravity.CENTER);header.setTextColor(MINT);header.setLetterSpacing(.08f);
         message=text("",14,MUTED);message.setGravity(Gravity.CENTER);
@@ -114,7 +115,7 @@ public class Main extends Activity {
             stop.setTextColor(ROSE);
         }
         if(n==1)dashboard();
-        if(n==2)broker();
+
         if(n==3)history();
         if(n==4)account();
         if(n==7)markets();
@@ -460,22 +461,32 @@ public class Main extends Activity {
             TextView preview=new TextView(this);preview.setTextColor(SILVER);pad(preview,12);
             Amount[] a=new Amount[3];EditText[] base=new EditText[1];
             Runnable recalc=()->{
-                try{
-                    String raw=base[0].getText().toString().trim();
-                    long balance=raw.isEmpty()?0:Engine.amountCents(raw,false,0);
-                    long b=a[0].cents(balance),l=a[1].cents(balance),g=a[2].cents(balance);
-                    if(b>l||balance>0&&l>balance)throw new IllegalArgumentException();
-                    preview.setText("بالدولار • الصفقة "+Radar.amount(b)+" • وقف الخسارة "+Radar.amount(l)+" • الهدف "+Radar.amount(g));
-                    preview.setTag(new long[]{b,l,g});
-                }catch(Exception e){preview.setTag(null);preview.setText("أكمل القيم • الصفقة ضمن وقف الخسارة والوقف ضمن الرصيد. النسب تتطلب رصيداً ومبلغاً يعادل سنتاً على الأقل.");}
+                preview.setTag(null);
+                String raw=base[0].getText().toString().trim();
+                if(raw.isEmpty()&&(a[0].percent||a[1].percent||a[2].percent)){
+                    preview.setText("أدخل رصيد بداية المحاكاة لحساب النسب.");return;
+                }
+                long balance;
+                try{balance=raw.isEmpty()?0:Engine.amountCents(raw,false,0);}
+                catch(IllegalArgumentException ex){preview.setText("أدخل رصيد محاكاة موجباً بدقة سنت.");return;}
+                long[] v=new long[3];
+                String[] labels={"مبلغ الصفقة","وقف الخسارة","هدف الربح"};
+                for(int i=0;i<3;i++){
+                    try{v[i]=a[i].cents(balance);}
+                    catch(IllegalArgumentException ex){preview.setText("راجع "+labels[i]+" • "+(a[i].percent?"نسبة حتى 100% تعادل سنتاً على الأقل":"قيمة موجبة بدقة سنت"));return;}
+                }
+                String reason=Engine.riskError(balance,v[0],v[1]);
+                if(!reason.isEmpty()){preview.setText(reason);return;}
+                preview.setText("بالدولار • الصفقة "+Radar.amount(v[0])+" • وقف الخسارة "+Radar.amount(v[1])+" • الهدف "+Radar.amount(v[2]));
+                preview.setTag(v);
             };
-            base[0]=number("رصيد بداية المحاكاة بالدولار • مطلوب للنسب فقط","base",recalc);
+            base[0]=number("رصيد المحاكاة بالدولار • اتركه فارغاً للمبالغ الثابتة أو أدخل الرصيد الكامل","base",recalc);
             text("اضغط $ أو % لتبديل الوحدة لكل قيمة. الحدود يومية بتوقيت UTC.",14,MUTED);
             a[0]=new Amount("مبلغ الصفقة","bet",recalc);
             a[1]=new Amount("🔻 وقف الخسارة اليومي","loss",recalc);
             a[2]=new Amount("💎 هدف الأرباح اليومي","profit",recalc);
             body.addView(preview);recalc.run();
-            button("بدء النسخ التجريبي",true,()->{
+            button("بدء المحاكاة المحلية",true,()->{
                 if(codes.isEmpty()){warn("اختر زوجاً واحداً على الأقل");return;}
                 long[] v=(long[])preview.getTag();if(v==null){warn(preview.getText().toString());return;}
                 try{
@@ -490,26 +501,42 @@ public class Main extends Activity {
         button("عرض الاستراتيجيات والمؤشرات",false,()->new AlertDialog.Builder(this).setTitle("قراءات المحرك").setItems(Engine.names,null).setPositiveButton("إغلاق",null).show());
         indicatorDetails=text("",15,MUTED);
     }
-    TextView browserStatus;
-    String webState="جارٍ فتح المنصة…";
+    LinearLayout platformBar;
     boolean failedPage;
+    String webState="جارٍ فتح المنصة…";
     void browserNote(String note){
         webState=note;
-        if(page==2&&browserStatus!=null)browserStatus.setText(note);
+        if(page==2&&failedPage){
+            platformBar.setVisibility(View.VISIBLE);
+            Toast.makeText(this,note,Toast.LENGTH_LONG).show();
+        }
+    }
+    void platformMenu(){
+        new AlertDialog.Builder(this).setTitle("Quotex • جلسة يدوية")
+            .setItems(new String[]{"تسجيل الدخول","فتح التجريبي","فتح الحقيقي","إعادة التحميل","حالة الربط والعضوية"},(dialog,n)->{
+                if(web==null||page!=2)return;
+                if(n==4){show(4);return;}
+                if(n==3){web.reload();return;}
+                web.loadUrl("https://quotex.com/"+new String[]{"ar/sign-in/","en/demo-trade","en/trade"}[n]);
+            }).setNegativeButton("إغلاق",null).show();
     }
     void broker(){
-
-        message.setVisibility(View.GONE);
-        LinearLayout links=new LinearLayout(this);body.addView(links);
-        chip(links,"الدخول",()->web.loadUrl("https://quotex.com/ar/sign-in/"));
-        chip(links,"تجريبي",()->web.loadUrl("https://quotex.com/en/demo-trade"));
-        chip(links,"حقيقي",()->web.loadUrl("https://quotex.com/en/trade"));
-        chip(links,"تحديث",()->web.reload());
-        browserStatus=text(webState,13,MUTED);
-        text("تأكّد من نوع الحساب في Quotex. الأزرار تفتح صفحات فقط.",13,MUTED);
-        signal=text("",14,MUTED);
+        root.removeView(scroll);
+        platformBar=new LinearLayout(this);
+        root.addView(platformBar,-1,-2);
+        chip(platformBar,"عودة",()->show(1));
+        chip(platformBar,"Quotex ▾",this::platformMenu);
+        chip(platformBar,"ملء الشاشة",()->{
+            platformBar.setVisibility(View.GONE);
+            Toast.makeText(this,"اضغط رجوع لإظهار الشريط",Toast.LENGTH_SHORT).show();
+        });
+        if(Radar.instance!=null)chip(platformBar,"إيقاف",()->{
+            Radar r=Radar.instance;if(r!=null)r.halt("توقف الرادار");show(1);
+        }).setTextColor(ROSE);
         if(web==null){
             web=new WebView(this);WebSettings s=web.getSettings();
+            s.setUseWideViewPort(true);s.setLoadWithOverviewMode(true);
+            s.setSupportZoom(true);s.setBuiltInZoomControls(true);s.setDisplayZoomControls(false);
             s.setJavaScriptEnabled(true);s.setDomStorageEnabled(true);s.setAllowFileAccess(false);s.setAllowContentAccess(false);
             s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
             CookieManager.getInstance().setAcceptThirdPartyCookies(web,false);
@@ -517,7 +544,7 @@ public class Main extends Activity {
                 public boolean shouldOverrideUrlLoading(WebView v,WebResourceRequest r){
                     Uri u=r.getUrl();String h=u.getHost();
                     boolean ok="https".equals(u.getScheme())&&h!=null&&((h.equals("quotex.com")||h.endsWith(".quotex.com")||h.equals("qxbroker.com")||h.endsWith(".qxbroker.com")))&&(u.getPort()==-1||u.getPort()==443);
-                    if(!ok&&r.isForMainFrame()&&page==2)warn("تم حظر الانتقال إلى نطاق خارجي");
+                    if(!ok&&r.isForMainFrame()&&page==2)Toast.makeText(Main.this,"تم حظر الانتقال إلى نطاق خارجي",Toast.LENGTH_SHORT).show();
                     return !ok;
                 }
                 public void onPageStarted(WebView v,String url,Bitmap icon){
@@ -549,7 +576,7 @@ public class Main extends Activity {
             web.loadUrl("https://quotex.com/ar/sign-in/");
         }
         if(web.getParent()!=null)((ViewGroup)web.getParent()).removeView(web);
-        root.removeView(scroll);root.addView(scroll,-1,Math.min(dp(280),getResources().getDisplayMetrics().heightPixels/3));root.addView(web,new LinearLayout.LayoutParams(-1,0,1));
+        root.addView(web,new LinearLayout.LayoutParams(-1,0,1));
     }
     void history(){
         button("التحليلات ومنحنى الأرباح",true,()->show(10));
@@ -648,6 +675,7 @@ public class Main extends Activity {
     }
     void account(){
         text("العضو • "+id,23,SILVER);
+        card("رقم العضو يعرّفك داخل BT5 فقط. جلسة Quotex تبقى على الجهاز. الحساب المستخدم يظهر داخل المنصة، ولا يوجد تفويض نسخ تلقائي.");
         card("افتح المنصة لتسجيل الدخول. فحص الرصيد يطلب قراءة مستقلة من موصّل الحساب ولا يرسل أي أمر.");
         button("فتح Quotex • الدخول والتجريبي والحقيقي",true,()->show(2));
         for(boolean demo:new boolean[]{true,false}){
@@ -688,6 +716,7 @@ public class Main extends Activity {
     public void onBackPressed(){
         if(opening!=null){opening.finish();return;}
         if(busy)return;
+        if(page==2&&platformBar.getVisibility()==View.GONE){platformBar.setVisibility(View.VISIBLE);return;}
         if(page==12){show(8);return;}
         if(page==2&&web!=null&&web.canGoBack())web.goBack();else if(page==6)logout(Api.admin);else if(page==5)show(0);
         else if(page>=2)show(1);else moveTaskToBack(true);

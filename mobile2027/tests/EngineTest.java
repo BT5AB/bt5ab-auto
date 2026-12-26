@@ -92,6 +92,9 @@ public class EngineTest {
         check(!Engine.allowed(-500,Engine.size(100,3,20),1000,500),"daily cap stops escalation");
         check(Engine.validBalance(0)&&Engine.validBalance(0.01),"zero and positive balances");
         check(!Engine.validBalance(-1)&&!Engine.validBalance(Double.NaN)&&!Engine.validBalance(Double.POSITIVE_INFINITY),"reject invalid balances");
+        check(Engine.riskError(200,200,1000).contains("10.00"),"stop exceeds entered balance");
+        check(Engine.riskError(2000,200,1000).isEmpty(),"stop within balance");
+        check(!Engine.riskError(2000,1200,1000).isEmpty(),"stake exceeds stop");
         System.out.println(count+" checks passed");
         if(args.length>0){
             Scanner in=new Scanner(System.in).useLocale(Locale.US);
