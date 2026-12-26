@@ -30,6 +30,17 @@ adb shell wm density 370
 sleep 8
 adb install mobile2027/build/apk/BT5AB-Auto-2027.apk
 adb shell settings put global animator_duration_scale 1
+adb shell input keyevent KEYCODE_WAKEUP
+adb shell wm dismiss-keyguard
+adb shell am start -W -n com.bt5ab.auto2027/.Main
+sleep 6
+adb shell dumpsys window | grep -E "mCurrentFocus|mFocusedApp" || true
+adb logcat -d -b crash | tail -35
+adb shell input keyevent BACK
+adb shell wm dismiss-keyguard
+adb shell am force-stop com.bt5ab.auto2027
+adb shell cmd statusbar collapse
+sleep 1
 adb shell am start -W -n com.bt5ab.auto2027/.Main
 # Capture multiple frames because emulator launch and rendering latency vary.
 sleep 0.8
@@ -37,6 +48,8 @@ for frame in 1 2 3 4 5; do
     adb exec-out screencap > "$RUNNER_TEMP/intro-$frame.raw"
     sleep 0.32
 done
+adb shell dumpsys window | grep -E "mCurrentFocus|mFocusedApp" || true
+adb logcat -d -b crash | tail -35
 python3 - "$RUNNER_TEMP"/intro-*.raw <<'INTRO'
 import struct,sys
 for path in sys.argv[1:]:
