@@ -1,3 +1,7 @@
+import {readFileSync} from "node:fs";
+const assets=new Map(["connect.html","connect.js","deriv.js"].map(name=>[
+  "/"+name,readFileSync(new URL(name,import.meta.url),"utf8")
+]));
 import {publicMarket} from "./deriv.js";
 import {createServer} from "node:http";
 import {readSource,upcoming} from "./demo-worker.js";
@@ -37,7 +41,7 @@ function page(report){
   <style>body{background:#080d20;color:#edf3ff;font:18px/1.7 system-ui;margin:8vh auto;padding:18px;max-width:560px}
   article{margin:14px 0;background:#161e37;border:1px solid #36496b;padding:20px;border-radius:18px}
   b,a{color:#61f5e3}small{color:#bfcae4}h1{font-size:26px}</style>
-  <b>BT5AB</b><h1>حالة استقبال الإشارات</h1>
+  <b>BT5AB</b><h1>حالة استقبال الإشارات</h1><a href="/connect.html">ربط حساب Deriv التجريبي ←</a>
   ${report.deriv?`<article><b>Deriv • عروض السوق</b><br>أزواج فوركس مفتوحة: ${report.deriv.openForex}
   ${report.deriv.quotes.map(q=>`<p>${q.symbol==="R_100"?"مؤشر Volatility 100 الاصطناعي":"EUR/USD"} · ${q.direction} · ${q.minutes} د<br>عرض بدولار واحد • صافي العائد عند الربح ${q.netPct}%<br><small>وقت العرض UTC <bdi>${q.observedAt.slice(11,19)}</bdi></small></p>`).join("")}
   <small>عروض لحظة الفحص فقط، لا تمثّل إشارات أو صفقات. قد تخسر مبلغ العقد بالكامل.</small></article>`:"<article>بانتظار بيانات Deriv الحديثة</article>"}
@@ -60,6 +64,12 @@ if(import.meta.main){
     res.setHeader("Cache-Control","no-store");
     res.setHeader("Content-Security-Policy","default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'");
     if(!["GET","HEAD"].includes(req.method))return res.writeHead(405).end();
+    if(assets.has(req.url)){
+      res.setHeader("Content-Security-Policy","default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; connect-src https://api.derivws.com wss://api.derivws.com; frame-ancestors 'none'; form-action 'none'; base-uri 'none'");
+      res.setHeader("Referrer-Policy","no-referrer");
+      res.setHeader("X-Content-Type-Options","nosniff");
+      return res.writeHead(200,{"Content-Type":req.url.endsWith(".js")?"text/javascript":"text/html; charset=utf-8"}).end(assets.get(req.url));
+    }
     if(req.url==="/healthz")return res.writeHead(200).end("ok");
     if(req.url==="/status")return res.writeHead(200,{"Content-Type":"application/json"}).end(JSON.stringify(report()));
     if(req.url!=="/")return res.writeHead(404).end();

@@ -101,7 +101,7 @@ export async function practice({token,appId,accountId,request,confirm=false,rest
     return {mode:"demo",submitted:true,contractId:b.contract_id,quote};
   }finally{ws.close();}
 }
-if(import.meta.main){
+if(typeof process!=="undefined"&&import.meta.main){
   try{
     const env=process.env;
     if(process.argv.length===2)console.log(JSON.stringify(await publicMarket(),null,2));

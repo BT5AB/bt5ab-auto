@@ -1,0 +1,32 @@
+<!doctype html><html lang="ar" dir="rtl"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>BT5AB · حساب التدريب</title>
+<style>
+*{box-sizing:border-box}body{background:radial-gradient(ellipse at top left,#143655,transparent 60%),#080e21;color:#eef4ff;font:16px/1.7 system-ui;max-width:480px;margin:auto;padding:32px 18px;min-height:100vh}
+a,output,b{color:#80f8ea}section,output{display:block;background:#141f39;border:1px solid #334663;border-radius:22px;padding:18px;margin:16px 0}
+button,input,select{font:inherit;color:inherit;padding:11px;border-radius:14px;border:1px solid #48597e;background:#09132a;width:100%;margin:6px 0 14px}
+button{background:linear-gradient(110deg,#81f3e1,#a8b3ff,#e2faff,#81f3e1);background-size:250%;color:#09132a;font-weight:bold;margin-bottom:0}
+@media(prefers-reduced-motion:no-preference){button:enabled{animation:shine 5s ease infinite alternate}@keyframes shine{to{background-position:100%}}}
+button:disabled{opacity:.45}small{color:#bdcce3}output{overflow-wrap:anywhere}[hidden]{display:none}
+</style>
+<a href="/">BT5AB · حالة السوق</a>
+<h1>حساب التدريب</h1>
+<b>Deriv Options · USD</b>
+<p>استخدم حساب اختبار منفصلاً. رمز الوصول قد يمنح صلاحيات تداول حقيقية. لا ترسله لأحد.</p>
+<section id="login">
+<label>معرّف تطبيق PAT من Deriv<input id="app" dir="ltr" autocomplete="off"></label>
+<label>رمز الوصول الشخصي PAT<input type="password" dir="ltr" id="token" autocomplete="off"></label>
+<small>يرسل المتصفح الرمز مباشرة إلى Deriv ولا يحفظه الموقع. <a href="https://developers.deriv.com/docs/intro/authentication/" target="_blank" rel="noopener noreferrer">دليل الربط</a></small>
+<button id="link">فحص الحسابات التجريبية</button>
+</section>
+<section id="panel" hidden>
+<label>الحساب والرصيد التجريبي<select id="account" dir="ltr"></select></label>
+<label>السوق<select id="asset"><option value="">اختر الأصل</option><option value="frxEURUSD">EUR/USD</option><option value="R_100">Volatility 100 · مؤشر اصطناعي</option></select></label>
+<label>الاتجاه<select id="side"><option value="">اختر الاتجاه</option><option value="CALL">صعود CALL</option><option value="PUT">هبوط PUT</option></select></label>
+<label>المدة<select id="minutes"><option value="5">٥ دقائق</option><option value="1">دقيقة واحدة</option></select></label>
+<button id="quote">طلب عرض بدولار تجريبي واحد</button>
+<button id="buy" disabled>تنفيذ عقد تجريبي واحد فوق 85٪</button>
+</section>
+<output id="status" aria-live="polite">لم يتم الربط بعد. النسخ التلقائي متوقف.</output>
+<button id="exit">مسح الجلسة</button>
+<script type="module" src="/connect.js"></script></html>
