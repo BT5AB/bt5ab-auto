@@ -1,0 +1,61 @@
+import {createServer} from "node:http";
+import {readSource,upcoming} from "./demo-worker.js";
+
+export function monitor(read=readSource,clock=Date.now){
+  const state=new Map();
+  const running=new Set();
+  async function poll(seconds){
+    if(running.has(seconds))return;
+    running.add(seconds);
+    try{
+      const rows=await read(seconds);
+      state.set(seconds,{rows,at:clock(),ok:rows.length>0});
+    }catch{
+      state.set(seconds,{rows:[],at:clock(),ok:false});
+    }finally{running.delete(seconds);}
+  }
+  function report(){
+    const now=clock();
+    return {mode:"read-only",brokerConnected:false,executionEnabled:false,
+      sources:[60,300].map(seconds=>{
+        const item=state.get(seconds);
+        if(!item)return {seconds,status:"starting"};
+        const fresh=now-item.at<=45000&&now>=item.at;
+        return {seconds,status:!fresh?"stale":item.ok?"parsed":"unavailable",
+          checkedAt:new Date(item.at).toISOString(),parsed:item.rows.length,
+          upcoming:fresh&&item.ok&&!!upcoming(item.rows,now)};
+      })};
+  }
+  return {poll,report};
+}
+function page(report){
+  const labels={starting:"بدء الفحص",stale:"فحص قديم",parsed:"تمت القراءة",unavailable:"تعذرت القراءة"};
+  return `<!doctype html><html lang="ar" dir="rtl"><meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>BT5AB | حالة الإشارات</title>
+  <style>body{background:#080d20;color:#edf3ff;font:18px/1.7 system-ui;margin:8vh auto;padding:18px;max-width:560px}
+  article{margin:14px 0;background:#161e37;border:1px solid #36496b;padding:20px;border-radius:18px}
+  b,a{color:#61f5e3}small{color:#bfcae4}h1{font-size:26px}</style>
+  <b>BT5AB</b><h1>حالة استقبال الإشارات</h1>
+  للقراءة فقط • لا يوجد حساب وسيط مرتبط ولا تُرسل أوامر.
+  ${report.sources.map(s=>`<article><b>${s.seconds===60?"دقيقة واحدة":"خمس دقائق"}</b> · ${labels[s.status]}
+  ${s.status==="parsed"?`<br>إشارات مطابقة في العينة الأخيرة: ${s.parsed}<br>${s.upcoming?"يوجد موعد قادم":"لا يوجد موعد قادم متحقق"}`:""}
+  ${s.checkedAt?`<br><small>آخر فحص UTC <bdi>${s.checkedAt.slice(0,19).replace("T"," ")}</bdi></small>`:""}</article>`).join("")}
+  <a href="/">تحديث الحالة</a><p><small>قد تتوقف الخدمة المجانية أثناء الخمول. أعد التحديث بعد بضع ثوانٍ عند بدء الفحص.</small></p></html>`;
+}
+if(import.meta.main){
+  const {poll,report}=monitor();
+  createServer((req,res)=>{
+    res.setHeader("Cache-Control","no-store");
+    res.setHeader("Content-Security-Policy","default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'");
+    if(!["GET","HEAD"].includes(req.method))return res.writeHead(405).end();
+    if(req.url==="/healthz")return res.writeHead(200).end("ok");
+    if(req.url==="/status")return res.writeHead(200,{"Content-Type":"application/json"}).end(JSON.stringify(report()));
+    if(req.url!=="/")return res.writeHead(404).end();
+    res.writeHead(200,{"Content-Type":"text/html; charset=utf-8"}).end(page(report()));
+  }).listen(Number(process.env.PORT||10000),"0.0.0.0");
+  for(const seconds of [60,300]){
+    void poll(seconds);
+    setInterval(()=>void poll(seconds),seconds===60?15000:30000);
+  }
+}
