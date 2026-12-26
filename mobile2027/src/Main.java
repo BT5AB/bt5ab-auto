@@ -322,8 +322,8 @@ public class Main extends Activity {
     String feedNote="";
     List<Five> posts=Collections.emptyList();
     void channel(){
-        text("TeleBinary Q5M   •   خمس دقائق",21,MINT);
-        text("إشارات عامة للمراجعة فقط. نسبة توصية القناة لا تثبت عائد Quotex. لا نسخ أو تنفيذ من هذه الصفحة.",14,MUTED);
+        text("استراتيجيات BT5AB",21,MINT);
+        text("مدة الإشارة ٥ دقائق • للمراجعة فقط، دون تنفيذ تلقائي.",14,MUTED);
         text("بتوقيت الجهاز • "+java.time.ZoneId.systemDefault().getId()+" • تحديث كل ٣٠ ثانية أثناء العرض",13,MUTED);
         button("تحديث الإشارات",true,this::readChannel);
         feedState=text("",14,MUTED);feedRows=card("");
@@ -333,10 +333,10 @@ public class Main extends Activity {
     void readChannel(){
         if(reading||page!=12)return;
         int generation=feedGeneration;
-        reading=true;feedState.setText("جارٍ التحقق من القناة…");
+        reading=true;feedState.setText("جارٍ تحديث الإشارات…");
         io.execute(()->{
             List<Five> found=Collections.emptyList();
-            String note="تعذر الوصول إلى المعاينة العامة";
+            String note="تعذر تحديث الإشارات";
             java.net.HttpURLConnection c=null;
             try{
                 c=(java.net.HttpURLConnection)new java.net.URL(Five.URL).openConnection();
@@ -346,7 +346,7 @@ public class Main extends Activity {
                 if(status==200){
                     found=Five.read(Api.read(c.getInputStream()));
                     note=found.isEmpty()?"لا توجد إشارات مطابقة للتنسيق":"آخر فحص • "+local(Instant.now());
-                }else note="تعذر قراءة القناة • "+status;
+                }else note="تعذر تحديث الإشارات • "+status;
             }catch(Exception ignored){}finally{if(c!=null)c.disconnect();}
             final List<Five> result=found;final String status=note;
             ui.post(()->{
@@ -371,13 +371,11 @@ public class Main extends Activity {
                 .append("\nالعائد غير متحقق • للمراجعة فقط\n\n");
         }
         if(out.length()==0)out.append("لا توجد إشارة قادمة متحقّق من توقيتها");
-        if(!posts.isEmpty())out.append("\n\nآخر منشور مطابق • ").append(posts.get(0).pair)
-            .append(" OTC • ").append(local(posts.get(0).entry)).append(" • #").append(posts.get(0).post);
         feedRows.setText(out.toString());
     }
     void signals(){
         Radar active=Radar.instance;lastUpdate=active==null?0:active.updated;
-        button("إشارات تليجرام • ٥ دقائق",true,()->show(12));
+        button("استراتيجيات BT5AB",true,()->show(12));
         text("الإشارات • آخر فحص",23,SILVER);
         button("تحديث العرض",true,()->show(8));
         Radar r=Radar.instance;
