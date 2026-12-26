@@ -50,6 +50,7 @@ async function socket(url){
   })};
 }
 
+export const publicSocket=()=>socket(socketBase+"public");
 export async function publicMarket(){
   const ws=await socket(socketBase+"public");
   try{
