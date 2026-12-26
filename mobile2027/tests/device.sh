@@ -28,6 +28,7 @@ adb shell settings put global device_provisioned 1
 adb shell wm size 720x1536
 adb shell wm density 250
 sleep 8
+python3 -c "import PIL" || python3 -m pip install Pillow
 adb install mobile2027/build/apk/BT5AB-Auto-2027.apk
 adb shell settings put global animator_duration_scale 1
 adb shell input keyevent KEYCODE_WAKEUP
@@ -46,18 +47,20 @@ adb shell am start -n com.bt5ab.auto2027/.Main
 # Capture multiple frames because emulator launch and rendering latency vary.
 sleep 0.8
 for frame in {1..10}; do
-    adb exec-out screencap > "$RUNNER_TEMP/intro-$frame.raw"
+    adb exec-out screencap -p > "$RUNNER_TEMP/intro-$frame.png"
     sleep 0.32
 done
 adb shell dumpsys window | grep -E "mCurrentFocus|mFocusedApp" || true
 adb logcat -d -b crash | tail -35
 intro_result=0
-python3 - "$RUNNER_TEMP"/intro-*.raw <<'INTRO' || intro_result=$?
-import struct,sys
+python3 - "$RUNNER_TEMP"/intro-*.png <<'INTRO' || intro_result=$?
+from PIL import Image
+import sys
 for path in sys.argv[1:]:
-    raw=open(sys.argv[1],"rb").read()
-    w,h,fmt=struct.unpack_from("<III",raw)
-    rgba=raw[-w*h*4:]
+    im=Image.open(path).convert('RGBA')
+    w,h=im.size
+    rgba=im.tobytes()
+    print(im.getpixel((w//2,int(.40*h))))
     def mint(y0,y1):
         area=rgba[int(w*h*y0)*4:int(w*h*y1)*4]
         return sum(r<100 and g>160 and b>120 for r,g,b in zip(area[::4],area[1::4],area[2::4]))
