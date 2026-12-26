@@ -42,7 +42,7 @@ async function run(confirm){
   if(confirm&&(buy.disabled||Date.now()>deadline))return panel.onchange();
   const request=requestFor(asset.value,side.value,Number(minutes.value),100);
   const accountId=account.value;
-  if(confirm&&!window.confirm([accountId,asset.value,side.value,minutes.value+" د","تنفيذ عقد واحد بدولار تجريبي بسعر جديد بعائد يتجاوز 85٪؟"].join(" • ")))return;
+  if(confirm&&!window.confirm([accountId,asset.value,side.value,minutes.value+" د","تنفيذ عقد واحد بدولار تجريبي بسعر جديد بعائد بين 85٪ و92٪؟"].join(" • ")))return;
   busy=true;
   buy.disabled=true;
   const controls=[account,asset,side,minutes,quote];
@@ -61,9 +61,9 @@ async function run(confirm){
       status.textContent="أكدت Deriv العقد التجريبي رقم "+result.contractId+" • راجع سجل المنصة للنتيجة والرصيد.";
       return;
     }
-    status.textContent="صافي العائد عند الربح "+result.quote.netPct+"٪ • لم يُرسل أمر. يُعاد فحص السعر عند التنفيذ.";
+    status.textContent="صافي العائد عند الربح "+result.quote.netPct+"٪ • لم يُرسل أمر. "+(result.quote.eligible?"ضمن النطاق":"خارج النطاق")+" • يُعاد فحص السعر عند التنفيذ.";
     deadline=Date.now()+30000;
-    buy.disabled=!result.quote.above85;
+    buy.disabled=!result.quote.eligible;
   }catch(e){
     status.textContent=reserved?"التنفيذ غير مؤكد. راجع سجل Deriv قبل أي محاولة أخرى.":
       e.message==="previous attempt pending"?"هناك محاولة سابقة. راجع السجل وانتظر حتى تنتهي مهلة الحماية (٣٢٠ ثانية).":

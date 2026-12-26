@@ -12,7 +12,7 @@ test("do not substitute OTC, invalid sides or timeframes",()=>{
  assert.throws(()=>requestFor("R_100","PUT",3,100));
 });
 test("return, expiry, ambiguity and exact cutoff",()=>{
- assert.equal(validateQuote(response(1.85),request).above85,false);
+ for(const [gross,ok] of [[1.849999,false],[1.85,true],[1.92,true],[1.920001,false]])assert.equal(validateQuote(response(gross),request).eligible,ok);
  assert.equal(validateQuote(response(1.89),request).netPct,89);
  assert.throws(()=>validateQuote(response(1.89),request,Date.now()+30000));
  assert.throws(()=>validateQuote(response(1.89),{...request,duration:1}));
@@ -21,7 +21,7 @@ test("reject real or untrusted sessions",()=>{
  for(const url of ["wss://api.derivws.com/trading/v1/options/ws/real?otp=x","wss://example.org/trading/v1/options/ws/demo?otp=x"])assert.throws(()=>demoURL(url));
 });
 test("demo only, requires explicit opt-in, high payout and durable reservation",async()=>{
- let mode="real",gross=1.85,buys=0;
+ let mode="real",gross=1.84,buys=0;
  const config={token:"test",appId:"test",accountId:"demo",request,
   rest:async url=>({ok:true,json:async()=>({data:url.endsWith("/otp")?{url:"wss://api.derivws.com/trading/v1/options/ws/demo?otp=test"}:
    [{account_type:mode,status:"active",balance:10,currency:"USD",account_id:"demo"}]})}),
@@ -34,6 +34,7 @@ test("demo only, requires explicit opt-in, high payout and durable reservation",
  assert.equal((await practice(config)).submitted,false);
  config.confirm=true;
  await assert.rejects(practice(config),/85/);
+ gross=1.93;await assert.rejects(practice(config),/85/);
  gross=1.89;
  await assert.rejects(practice(config),/pending/);
  assert.equal(buys,0);

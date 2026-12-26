@@ -5,7 +5,7 @@ function check(ok,code){if(!ok)throw Error(code);}
 function number(x){return typeof x==="number"?x:typeof x==="string"&&/^\d+(\.\d+)?$/.test(x)?Number(x):NaN;}
 
 export function requestFor(symbol,side,minutes,cents){
-  check(typeof symbol==="string"&&/^(R_100|frx[A-Z]{6})$/.test(symbol),"unsupported asset");
+  check(typeof symbol==="string"&&/^(R_100|1HZ100V|frx[A-Z]{6})$/.test(symbol),"unsupported asset");
   check(["CALL","PUT"].includes(side)&&[1,5].includes(minutes),"invalid contract");
   check(Number.isSafeInteger(cents)&&cents>=1&&cents<=10000,"invalid practice stake");
   return {proposal:1,amount:cents/100,basis:"stake",currency:"USD",duration:minutes,
@@ -20,7 +20,7 @@ export function validateQuote(res,req,now=Date.now()){
     Math.abs(now-number(p.date_start)*1000)<=10000,"stale quote");
   const netPct=Math.round((gross/ask-1)*10000)/100;
   return {symbol:req.underlying_symbol,minutes:req.duration,direction:req.contract_type,stake:ask,
-    gross,netPct,above85:netPct>85&&gross>ask*1.85,observedAt:new Date(time).toISOString()};
+    gross,netPct,eligible:gross>=Math.round(ask*100)*185/10000&&gross<=Math.round(ask*100)*192/10000,observedAt:new Date(time).toISOString()};
 }
 async function socket(url){
   const ws=new WebSocket(url);
@@ -91,7 +91,7 @@ export async function practice({token,appId,accountId,request,confirm=false,rest
     const proposal=await ws.send(req);
     const quote=validateQuote(proposal,req);
     if(!confirm)return {mode:"demo",quote,submitted:false};
-    check(confirm===true&&quote.above85,"payout must exceed 85");
+    check(confirm===true&&quote.eligible,"payout outside 85-92");
     check(typeof reserve==="function"&&await reserve()===true,"previous attempt pending");
     validateQuote(proposal,req);
     const result=await ws.send({buy:proposal.proposal.id,price:req.amount});
