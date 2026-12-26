@@ -253,7 +253,7 @@ export function createMemberCopy({file,adminKey="",adminPassword="",clock=Date.n
  return {register,login,adminLogin,authenticate,logout:token=>tokens.delete(hash(token||"")),list,activate,view,chart,demoAccount,refreshRealBalance,alpacaPaperAccount,alpacaState,setAlpacaRunning,settings,start,startReal,stop,tick,tickAll};
 }
 
-export function mountMemberCopy(app,{service}){
+export function mountMemberCopy(app,{service,mobile}){
  const cookieName=role=>role==="admin"?"bt5ab_admin":"bt5ab_member";
  const cookie=(req,role="member")=>{const prefix=cookieName(role)+"=";return req.headers.cookie?.split(";").map(x=>x.trim()).find(x=>x.startsWith(prefix))?.slice(prefix.length);};
  const setCookie=(req,res,token,role="member")=>res.set("Set-Cookie",cookieName(role)+"="+token+"; Path=/api/members; HttpOnly; SameSite=Strict; Max-Age="+(token?86400:0)+(req.secure||req.get("x-forwarded-proto")==="https"?"; Secure":""));
@@ -274,6 +274,17 @@ export function mountMemberCopy(app,{service}){
  route("post","/admin-login",null,(req,res)=>{setCookie(req,res,service.adminLogin(req.body.password??req.body.key),"admin");return {ok:true};},true);
  route("post","/logout",null,(req,res)=>{service.logout(cookie(req));setCookie(req,res,"");return {ok:true};});
  route("post","/admin-logout",null,(req,res)=>{service.logout(cookie(req,"admin"));setCookie(req,res,"","admin");return {ok:true};});
+ if(mobile){
+  route("get","/mobile-admin","admin",()=>mobile.status());
+  route("post","/mobile-admin","admin",q=>mobile.configure(q.body),true);
+  route("post","/mobile-markets","member",async(q,_r,s)=>{
+   if(service.view(s.id).status!=="approved")throw err("العضوية غير مفعلة",403);
+   let result;
+   try{result=await mobile.request(q.body);}catch{throw err("تعذّر تحديث البيانات. راجع الإدارة.",503);}
+   if(service.view(s.id).status!=="approved")throw err("العضوية غير مفعلة",403);
+   return result;
+  });
+ }
  route("get","/me","member",(_q,_r,s)=>service.view(s.id));
  route("get","/alpaca-paper-session","member",(_q,_r,s)=>service.alpacaState(s.id));
  route("post","/alpaca-paper-start","member",(_q,_r,s)=>service.setAlpacaRunning(s.id,true));

@@ -1,3 +1,4 @@
+import {createMobileMarkets} from "./mobile-markets.js";
 import express from "express";
 import { analyze, closedCandles, AnalysisError } from "./analysis.js";
 import dotenv from "dotenv";
@@ -175,7 +176,7 @@ const memberService=createMemberCopy({
   scan:(platform,symbols,options)=>scanSymbols(symbols,"1min",platform,true,options),
   loadCandles:async(platform,symbol)=>closedCandles((await getCandles(symbol,"1min",200,platform)).values,"1min")
 });
-mountMemberCopy(app,{service:memberService});
+mountMemberCopy(app,{service:memberService,mobile:createMobileMarkets({key:process.env.OTCHARTS_QUOTEX_KEY})});
 setInterval(()=>memberService.tickAll(),5000).unref();
 
 app.use((req, res) =>
