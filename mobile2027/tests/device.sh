@@ -18,17 +18,36 @@ for i in {1..120}; do
     if [[ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" == 1 ]];then break;fi
     sleep 2
 done
+adb shell wm dismiss-keyguard
 adb shell input keyevent 82
+adb shell settings put secure show_ime_with_hard_keyboard 0
+adb shell settings put global heads_up_notifications_enabled 0
+adb shell settings put secure immersive_mode_confirmations confirmed
+adb shell settings put secure user_setup_complete 1
+adb shell settings put global device_provisioned 1
+adb shell wm size 1080x2300
+adb shell wm density 370
+sleep 8
 adb install mobile2027/build/apk/BT5AB-Auto-2027.apk
 adb shell am start -W -n com.bt5ab.auto2027/.Main
 sleep 5
 adb shell pidof com.bt5ab.auto2027 || { adb logcat -d -b crash;exit 1; }
-adb shell uiautomator dump /sdcard/view.xml
-adb exec-out cat /sdcard/view.xml > "$RUNNER_TEMP/view.xml"
-python3 - "$RUNNER_TEMP/view.xml" <<'PY'
+for attempt in 1 2 3 4; do
+    adb shell dumpsys window | grep -E 'mCurrentFocus|mFocusedApp' || true
+    adb shell uiautomator dump /sdcard/view.xml || continue
+    adb exec-out cat /sdcard/view.xml > "$RUNNER_TEMP/view.xml"
+    if python3 - "$RUNNER_TEMP/view.xml" <<'PYTEST'
 import sys,xml.etree.ElementTree as xml
 nodes=list(xml.parse(sys.argv[1]).iter('node'))
+print([(n.get('class'), n.get('text')) for n in nodes][:45])
 for label in ['رقم العضو','دخول','طلب عضوية جديدة','لوحة الإدارة']:
-    assert any(n.get('text')==label for n in nodes),label
+    assert any(n.get('package')=='com.bt5ab.auto2027' and label in n.get('text','') for n in nodes),label
 print('Android 15 launch and Arabic member controls verified')
-PY
+PYTEST
+    then exit 0; fi
+    adb shell input keyevent BACK
+    adb shell wm dismiss-keyguard
+    adb shell am start -W -n com.bt5ab.auto2027/.Main
+    sleep 6
+done
+exit 1
