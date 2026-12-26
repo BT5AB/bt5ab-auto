@@ -380,7 +380,7 @@ public class Main extends Activity {
         SharedPreferences p=prefs();venue=p.getString("venue","quotex");
         ArrayList<String> codes=plan();
         text("مركز التداول   /   Quotex",23,SILVER);
-        text("محاكاة محلية   •   الوسيط غير مربوط",15,ROSE);
+        text("محاكاة محلية   •   التنفيذ المالي متوقف",15,ROSE);
         live=card(Radar.status);
         text("صافي اليوم UTC   $"+Radar.amount(Radar.daily(p)),19,MINT);
         if(Radar.instance==null){
@@ -422,12 +422,24 @@ public class Main extends Activity {
         button("عرض الاستراتيجيات والمؤشرات",false,()->new AlertDialog.Builder(this).setTitle("قراءات المحرك").setItems(Engine.names,null).setPositiveButton("إغلاق",null).show());
         indicatorDetails=text("",15,MUTED);
     }
+    TextView browserStatus;
+    String webState="جارٍ فتح المنصة…";
+    boolean failedPage;
+    void browserNote(String note){
+        webState=note;
+        if(page==2&&browserStatus!=null)browserStatus.setText(note);
+    }
     void broker(){
 
-        text(platform,22,SILVER);
+        message.setVisibility(View.GONE);
+        LinearLayout links=new LinearLayout(this);body.addView(links);
+        chip(links,"الدخول",()->web.loadUrl("https://quotex.com/ar/sign-in/"));
+        chip(links,"تجريبي",()->web.loadUrl("https://quotex.com/en/demo-trade"));
+        chip(links,"حقيقي",()->web.loadUrl("https://quotex.com/en/trade"));
+        chip(links,"تحديث",()->web.reload());
+        browserStatus=text(webState,13,MUTED);
+        text("تأكّد من نوع الحساب في Quotex. الأزرار تفتح صفحات فقط.",13,MUTED);
         signal=text("",14,MUTED);
-        text("تسجيل الدخول داخل موقع المنصة فقط. لا يقرأ التطبيق بيانات الحساب من الصفحة.",14,MUTED);
-        button("إعادة تحميل المنصة",false,()->web.reload());
         if(web==null){
             web=new WebView(this);WebSettings s=web.getSettings();
             s.setJavaScriptEnabled(true);s.setDomStorageEnabled(true);s.setAllowFileAccess(false);s.setAllowContentAccess(false);
@@ -440,7 +452,31 @@ public class Main extends Activity {
                     if(!ok&&r.isForMainFrame()&&page==2)warn("تم حظر الانتقال إلى نطاق خارجي");
                     return !ok;
                 }
-                public void onPageFinished(WebView v,String url){CookieManager.getInstance().flush();}
+                public void onPageStarted(WebView v,String url,Bitmap icon){
+                    if(v!=web)return;
+                    failedPage=false;browserNote("جارٍ تحميل المنصة…");
+                }
+                public void onReceivedHttpError(WebView v,WebResourceRequest req,WebResourceResponse response){
+                    if(v!=web||!req.isForMainFrame())return;
+                    failedPage=true;
+                    int code=response.getStatusCode();
+                    browserNote(code==401?"سجّل الدخول في المنصة":code==429?"طلبات كثيرة • انتظر قبل إعادة المحاولة":"تعذر فتح الصفحة • "+code);
+                }
+                public void onReceivedError(WebView v,WebResourceRequest req,WebResourceError error){
+                    if(v!=web||!req.isForMainFrame())return;
+                    failedPage=true;browserNote("تعذّر تحميل المنصة. تحقق من الشبكة ثم اضغط تحديث.");
+                }
+                public boolean onRenderProcessGone(WebView v,RenderProcessGoneDetail detail){
+                    if(v.getParent()!=null)((ViewGroup)v.getParent()).removeView(v);
+                    v.destroy();
+                    if(web==v){web=null;webState="انقطع العرض. أعد فتح المنصة.";if(page==2)show(4);}
+                    return true;
+                }
+                public void onPageFinished(WebView v,String url){
+                    if(v!=web)return;
+                    CookieManager.getInstance().flush();
+                    if(!failedPage)browserNote("اكتمل تحميل الصفحة • تحقّق من جلستك داخل المنصة");
+                }
             });
             web.loadUrl("https://quotex.com/ar/sign-in/");
         }
@@ -544,14 +580,39 @@ public class Main extends Activity {
     }
     void account(){
         text("العضو • "+id,23,SILVER);
-        text("DEMO   ○   غير مربوط       REAL   ○   غير مربوط",15,ROSE);
-        card("الحساب التجريبي والحقيقي غير مربوطين بالمحرك. لعرض الرصيد سجّل الدخول داخل المنصة. المحاكاة المحلية لا ترسل أوامر مالية.");
-        button("فتح Quotex لعرض الحساب",true,()->show(2));
+        card("افتح المنصة لتسجيل الدخول. فحص الرصيد يطلب قراءة مستقلة من موصّل الحساب ولا يرسل أي أمر.");
+        button("فتح Quotex • الدخول والتجريبي والحقيقي",true,()->show(2));
+        for(boolean demo:new boolean[]{true,false}){
+            String label=demo?"التجريبي":"الحقيقي";
+            TextView result=card("الرصيد "+label+" • لم يُفحص");
+            button("فحص رصيد الحساب "+label,false,()->{
+                result.setText("جارٍ فحص الحساب "+label+"…");
+                task(()->{
+                    try{
+                        JSONObject me=Api.member.get("members/me");
+                        if(!id.equals(me.getString("id"))||!"approved".equals(me.getString("status")))
+                            return "تحقق من حالة العضوية";
+                        if(!platform.equals(me.getJSONObject("settings").getString("platform")))
+                            return "العضوية غير مهيأة لقراءة رصيد Quotex";
+                        JSONObject data=Api.member.get(demo?"members/demo-account":"members/real-balance");
+                        Object value=data.opt("balance");
+                        if(!platform.equals(data.optString("platform"))||!(value instanceof Number)||
+                            !Engine.validBalance(((Number)value).doubleValue())||
+                            demo&&data.optString("brokerAccountId","").isEmpty())return "تعذّر التحقق من الرصيد";
+                        return "رصيد "+label+" • "+value+" • "+Instant.now().toString().substring(11,19)+" UTC";
+                    }catch(Exception e){
+                        String msg=e.getMessage();
+                        return msg!=null&&msg.matches(".*[ء-ي].*")?msg:"تعذر التحقق من الحساب "+label;
+                    }
+                },o->result.setText((String)o));
+            });
+        }
         button("اختيار الأزواج",false,()->show(7));
         button("مسح جلسة المنصة من الجهاز",false,this::clearWeb);
         button("خروج وإيقاف الرادار",true,()->{clearWeb();logout(Api.member);});
     }
     void clearWeb(){
+        webState="جارٍ فتح المنصة…";
         if(web!=null){if(web.getParent()!=null)((ViewGroup)web.getParent()).removeView(web);web.stopLoading();web.clearCache(true);web.destroy();web=null;}
         WebStorage.getInstance().deleteAllData();CookieManager.getInstance().removeAllCookies(null);
     }

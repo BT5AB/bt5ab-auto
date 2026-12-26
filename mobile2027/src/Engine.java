@@ -5,6 +5,7 @@ public final class Engine {
     public static boolean matches(String platform,String book,String venue){
         return QX.equals(platform)&&QX.equals(book)&&"quotex".equals(venue);
     }
+    static boolean validBalance(double amount){return Double.isFinite(amount)&&amount>=0;}
     static boolean supported(String venue){return "quotex".equals(venue)||"quotex_live".equals(venue);}
     static final String[] names={"RSI 14","MACD","EMA 20/50","Bollinger","حركة السعر","الدعم والمقاومة","الاتجاه","الاختراق الكاذب",
         "SMA 10/30","WMA 14","ROC 12","Stochastic %K","Williams %R","CCI 20","Donchian 20","DMI 14",

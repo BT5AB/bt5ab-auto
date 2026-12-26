@@ -90,6 +90,8 @@ public class EngineTest {
         check(Engine.nextStep(3,1,-1)==0&&Engine.nextStep(1,1,-1)==2,"one retry or repeat");
         check(Engine.nextStep(1,1,1)==0&&Engine.nextStep(0,0,-1)==0,"reset on win or disabled");
         check(!Engine.allowed(-500,Engine.size(100,3,20),1000,500),"daily cap stops escalation");
+        check(Engine.validBalance(0)&&Engine.validBalance(0.01),"zero and positive balances");
+        check(!Engine.validBalance(-1)&&!Engine.validBalance(Double.NaN)&&!Engine.validBalance(Double.POSITIVE_INFINITY),"reject invalid balances");
         System.out.println(count+" checks passed");
         if(args.length>0){
             Scanner in=new Scanner(System.in).useLocale(Locale.US);
