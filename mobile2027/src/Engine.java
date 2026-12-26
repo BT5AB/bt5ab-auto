@@ -78,7 +78,7 @@ public final class Engine {
             case "otc-unavailable":return "مصدر الأسعار غير مهيّأ";
             case "payout-unavailable":return "العائد غير متاح أو السوق مغلق";
             case "otc-closed":return "السوق مغلق";
-            case "payout-low":return "العائد دون ٨٥٪";
+            case "payout-low":return "العائد لا يتجاوز ٨٥٪";
             default:return "بيانات غير متاحة";
         }
     }
@@ -146,14 +146,41 @@ public final class Engine {
         for(int v:votes){if(v==1)up++;else if(v==-1)down++;else if(v!=0)return 0;}
         return votes.length!=8?0:up>=6?1:down>=6?-1:0;
     }
+    static long amountCents(String raw,boolean percent,long balance){
+        java.math.BigDecimal n=new java.math.BigDecimal(raw.trim().replace('٫','.').replace(',','.'));
+        if(n.signum()<=0||n.scale()>2||n.scale()<0||n.compareTo(java.math.BigDecimal.valueOf(percent?100:1000000))>0)
+            throw new IllegalArgumentException();
+        long cents=percent?n.multiply(java.math.BigDecimal.valueOf(balance)).movePointLeft(2)
+            .setScale(0,java.math.RoundingMode.DOWN).longValueExact():n.movePointRight(2).longValueExact();
+        if(cents<1)throw new IllegalArgumentException();
+        return cents;
+    }
+    static java.util.LinkedHashSet<String> picks(java.util.Collection<String> catalog,java.util.Set<String> saved){
+        java.util.LinkedHashSet<String> out=new java.util.LinkedHashSet<>(catalog);
+        out.retainAll(saved);return out;
+    }
+    static java.util.List<String> serverPairs(java.util.List<String> allowed,java.util.Set<String> selected){
+        java.util.List<String> out=new java.util.ArrayList<>();
+        for(String name:allowed){
+            String code=name.replace("/","").replace(" OTC","_otc");
+            if(selected.contains(code)&&!out.contains(name))out.add(name);
+        }
+        return out;
+    }
+    static java.util.List<String> batch(java.util.List<String> pairs,int cursor){
+        java.util.List<String> out=new java.util.ArrayList<>();
+        for(int j=0;j<Math.min(3,pairs.size());j++)out.add(pairs.get((cursor+j)%pairs.size()));
+        return out;
+    }
     public static boolean eligible(double payout,long age,long barAge){
-        return payout>=85 && payout<=100 && age>=0 && age<=60000 && barAge>=0 && barAge<60000;
+        return payout>85 && payout<=100 && age>=0 && age<=60000 && barAge>=0 && barAge<60000;
     }
     public static boolean allowed(long net,long stake,long loss,long profit){
         return stake>0 && loss>0 && profit>0 && net-stake>=-loss && net<profit;
     }
     public static long settle(long stake,double payout,int side,double open,double close){
-        if(!eligible(payout,0,0)||Math.abs(side)!=1||!(open>0&&close>0)||!Double.isFinite(open+close))throw new IllegalArgumentException();
+        // Previously opened 85% simulations must still settle after an upgrade.
+        if(!(payout>=85&&payout<=100)||Math.abs(side)!=1||!(open>0&&close>0)||!Double.isFinite(open+close))throw new IllegalArgumentException();
         return open==close?0:(close-open)*side>0?Math.round(stake*payout/100):-stake;
     }
 }

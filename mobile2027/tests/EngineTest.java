@@ -26,7 +26,31 @@ public class EngineTest {
         check(Engine.matches("Quotex","Quotex","quotex"),"Quotex feed accepted");
         check(Engine.feedError("otc-key-or-plan").contains("الخطة"),"show feed plan error");
         check(!Engine.eligible(84.99,0,0),"block below 85");
-        check(Engine.eligible(85,0,0),"resume at 85");
+        check(!Engine.eligible(85,0,0),"block exactly 85");
+        check(Engine.eligible(85.01,0,0),"allow strictly over 85");
+        check(Engine.eligible(100,0,0),"valid maximum");
+        check(Engine.amountCents("٥",true,2000)==100,"Arabic 5 percent of 20 dollars");
+        check(Engine.amountCents("2.5",true,1001)==25,"round exposure down");
+        check(Engine.amountCents("3",false,0)==300,"fixed three dollars");
+        for(int n:new int[]{1,2,3,4,5,10}){
+            check(Engine.amountCents(""+n,true,2000)==20*n,"percent preset "+n);
+            check(Engine.amountCents(""+n,false,0)==100*n,"dollar preset "+n);
+        }
+        for(String bad:new String[]{"0","-1","101","0.001",""}){
+            try{Engine.amountCents(bad,true,10000);throw new AssertionError();}
+            catch(IllegalArgumentException expected){check(true,"invalid percent "+bad);}
+        }
+        List<String> all=new ArrayList<>();
+        for(int i=0;i<53;i++)all.add("pair"+i);
+        for(int count:new int[]{0,1,2,3,10,53}){
+            Set<String> saved=new HashSet<>(all.subList(0,count));saved.add("delisted");
+            List<String> selected=new ArrayList<>(Engine.picks(all,saved));
+            check(selected.equals(all.subList(0,count)),"persist and intersect "+count);
+            Set<String> seen=new HashSet<>();
+            for(int j=0;j<count;j+=3)seen.addAll(Engine.batch(selected,j));
+            check(seen.equals(new HashSet<>(selected)),"scan only picks "+count);
+        }
+        check(Engine.serverPairs(Arrays.asList("EUR/USD OTC","USD/JPY OTC"),Collections.singleton("USDJPY_otc")).equals(Collections.singletonList("USD/JPY OTC")),"exact server scope");
         check(!Engine.eligible(Double.NaN,0,0),"missing payout");
         check(!Engine.eligible(101,0,0),"impossible payout");
         check(!Engine.eligible(91,60001,0),"expired quote");

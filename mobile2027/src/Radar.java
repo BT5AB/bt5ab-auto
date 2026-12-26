@@ -5,7 +5,7 @@ import android.os.*;
 import java.util.*;
 import java.util.concurrent.*;
 import java.time.*;
-import java.net.URLEncoder;
+
 import org.json.*;
 
 public class Radar extends Service {
@@ -14,57 +14,14 @@ public class Radar extends Service {
     private final ScheduledExecutorService worker=Executors.newSingleThreadScheduledExecutor();
     private volatile boolean stopped;
     String id,platform;
-    private long nextOtc;
-    private String otcNote="";
+
     volatile String signal="";
     volatile long signalUntil;
     String activeSignal(){return System.currentTimeMillis()<signalUntil?signal:"";}
     private SharedPreferences store;
-    // Volatile, in-process handoff. Never put provider keys in Android intents.
-    static final class Sweep {
-        final String member,venue,key;
-        final String[] codes;
-        Sweep(String member,String venue,String key,String[] codes){
-            this.member=member;this.venue=venue;this.key=key;this.codes=codes.clone();
-        }
-    }
-    static volatile Sweep requested;
-    private Sweep sweep;
-    private int processed;
-    private void readNext()throws Exception{
-        Sweep current=sweep;
-        if(current==null||stopped)return;
-        if(processed>=current.codes.length){halt("اكتمل فحص القائمة");return;}
-        String code=current.codes[processed];
-        String label=code+"   •   "+Instant.now().toString().substring(11,16)+"   UTC\n";
-        try{
-            DirectFeed d=new DirectFeed(current.key,current.venue,code);
-            if(stopped)return;
-            long age=Instant.now().getEpochSecond()-d.start;
-            boolean recent=age>=60&&age<120;
-            caption=code+" • "+Instant.ofEpochSecond(d.start);
-            latest=d.bars;details=Engine.report(d.votes);
-            String direction=!recent?"قراءة قديمة":d.direction>0?"صعود":d.direction<0?"هبوط":"انتظار";
-            rows.put(code,label+d.bars[d.bars.length-1][3]+" • "+direction);
-            if(recent&&d.direction!=0){
-                signal=code+" • "+direction+" • تحليل فقط";
-                signalUntil=(d.start+120)*1000;
-            }
-        }catch(DirectFeed.Rejected e){
-            if(e.status!=403&&e.status!=404){halt(e.getMessage());return;}
-            rows.put(code,label+e.getMessage());
-        }catch(org.json.JSONException|IllegalArgumentException e){
-            rows.put(code,label+"بيانات غير صالحة");
-        }catch(java.io.IOException e){
-            if(e.getMessage()==null||!e.getMessage().matches(".*[ء-ي].*"))throw e;
-            rows.put(code,label+e.getMessage());
-        }
-        if(stopped)return;
-        processed++;
-        status="Quotex  •  "+processed+" / "+current.codes.length+"  •  تحليل فقط\n\n"+String.join("\n\n",rows.values());
-        if(processed==current.codes.length)halt("اكتمل الفحص\n"+status);
-    }
-    private JSONArray otc;
+    private List<String> codes;
+    private String venue;
+    private long startNet;
     volatile String details="";
     volatile double[][] latest;
     volatile String caption="";
@@ -89,130 +46,101 @@ public class Radar extends Service {
         stake=i.getLongExtra("stake",0);loss=i.getLongExtra("loss",0);profit=i.getLongExtra("profit",0);
         platform=i.getStringExtra("platform");
         if(!Engine.QX.equals(platform)){stopSelf();return START_NOT_STICKY;}
-        if(i.getBooleanExtra("sweep",false)){
-            sweep=requested;requested=null;
-            if(sweep==null||!id.equals(sweep.member)||!Engine.supported(sweep.venue)){stopSelf();return START_NOT_STICKY;}
+        venue=i.getStringExtra("venue");codes=i.getStringArrayListExtra("codes");
+        if(!Engine.supported(venue)||codes==null||codes.isEmpty()||!Engine.allowed(0,stake,loss,profit)){
+            halt("راجع الأزواج وحدود المحاكاة");return START_NOT_STICKY;
         }
-        store=prefs(this,id,platform);
+        store=prefs(this,id,platform);startNet=store.getLong("net",0);
         instance=this; status="جارٍ التحقق من العضوية ومصادر الأسعار…";
         worker.execute(this::tick);
         return START_NOT_STICKY;
     }
     public void onTimeout(int startId,int type){halt("انتهت مدة العمل بالخلفية");}
     void halt(String msg){stopped=true;status=msg;stopSelf();}
-    public void onDestroy(){stopped=true;sweep=null;worker.shutdownNow();if(instance==this)instance=null;super.onDestroy();}
+    public void onDestroy(){stopped=true;worker.shutdownNow();if(instance==this)instance=null;super.onDestroy();}
     void tick(){
         int delay=60;
         try{
             JSONObject me=Api.member.get("members/me");
             if(!id.equals(me.getString("id"))||!"approved".equals(me.getString("status"))){halt("العضوية غير معتمدة");return;}
             if(stopped)return;
-            if(sweep!=null){
-                signalUntil=0;
-                readNext();
-                failures=0;
-                if(!stopped)worker.schedule(this::tick,60,TimeUnit.SECONDS);
-                return;
-            }
-            JSONObject symbols=new JSONObject(Api.read(getAssets().open("symbols.json")));
-            otc=symbols.getJSONArray("otc");
-            boolean enabled=Api.member.get("health").getJSONObject("otcDataKeyConfigured").optBoolean(platform);
-            if(stopped)return;
             signalUntil=0;
-            if(enabled&&store.contains("pending")) {
-                try{reconcile();}catch(Exception failure){otcNote="بانتظار شمعة التسوية من المصدر";}
-            }
-            if(!store.contains("pending")&&!Engine.allowed(store.getLong("net",0),stake,loss,profit)){halt("توقفت المحاكاة عند حد المخاطر");return;}
-            if(enabled&&!store.contains("pending")&&System.currentTimeMillis()>=nextOtc){
-                otcNote="";
-                try{scan(otc);}catch(Exception failure){otcNote="تعذّر تحديث OTC";}
-                if(!otcNote.isEmpty())nextOtc=System.currentTimeMillis()+900000;
-            }
-            if(!enabled) for(int k=0;k<otc.length();k++)rows.remove(otc.getString(k));
-            if(!enabled){latest=null;caption="";details="";}
-            cursor+=3;
+            if(store.contains("pending"))reconcile();
             if(stopped)return;
+            if(store.contains("pending"))status="بانتظار شمعة تسوية المحاكاة";
+            else if(!allowed()){halt("توقفت المحاكاة عند حد المخاطر");return;}
+            else scan();
             failures=0;
-            status=platform+" • "+(enabled?(otcNote.isEmpty()?"OTCharts • فحص العوائد":otcNote):"OTC غير مهيأ • لا توجد عوائد للتنفيذ")+
-              "\nآخر فحص لكل أصل بتوقيت UTC\n\n"+String.join("\n\n",rows.values());
         }catch(Exception e){
             if(stopped)return;
-            if(sweep!=null&&failures>=2){halt("توقف فحص القائمة بعد تعذر الاتصال");return;}
-            delay=sweep==null?Math.min(120,10<<Math.min(failures,4)):60;
-            failures++;
+            delay=Math.min(120,15<<Math.min(failures++,3));
             latest=null;caption="";details="";signalUntil=0;
-            status="تعذّر تحديث البيانات أو العضوية • إعادة المحاولة بعد "+delay+" ث";
+            status="المحاكاة معلّقة • تعذر تحديث العضوية أو بيانات السوق. إعادة المحاولة بعد "+delay+" ث";
         }
         if(!stopped&&!worker.isShutdown())worker.schedule(this::tick,delay,TimeUnit.SECONDS);
     }
-    static long stamp(JSONObject b)throws Exception{return Instant.parse(b.getString("datetime").replace(' ','T')+"Z").toEpochMilli();}
-    void scan(JSONArray symbols)throws Exception{
-        List<String> batch=new ArrayList<>();
-        for(int j=0;j<3;j++)batch.add(symbols.getString((cursor+j)%symbols.length()));
-        JSONArray results=Api.member.get("auto-scan?interval=1min&symbols="+URLEncoder.encode(String.join(",",batch),"UTF-8")+
-          "&platform=Quotex&sequential=1").getJSONArray("results");
+    boolean allowed(){return Engine.allowed(store.getLong("net",0)-startNet,stake,loss,profit);}
+    JSONObject request(String market,List<String> batch,Long minute)throws Exception{
+        JSONObject query=new JSONObject().put("venue",market).put("codes",new JSONArray(batch));
+        if(minute!=null)query.put("minute",minute);
+        JSONObject reply=(JSONObject)Api.member.call("members/mobile-markets",query);
+        if(!stopped&&!reply.getBoolean("enabled"))halt("النسخ التجريبي متوقف • بانتظار تفعيل بيانات السوق من الإدارة");
+        if(!stopped&&!market.equals(reply.getString("venue")))throw new JSONException("venue");
+        return reply;
+    }
+    void scan()throws Exception{
+        List<String> batch=Engine.batch(codes,cursor);
+        JSONObject reply=request(venue,batch,null);
+        if(stopped)return;
+        JSONArray results=reply.getJSONArray("results");
+        cursor=(cursor+batch.size())%codes.size();
         for(int j=0;j<results.length()&&!stopped;j++){
-            JSONObject item=results.getJSONObject(j); String name=item.getString("symbol");
-            if(!batch.contains(name))continue;
-            String label=name+"   •   "+Instant.now().toString().substring(11,16)+"\n";
-            JSONObject p=item.optJSONObject("payout"),data=item.optJSONObject("data");
-            double pct=p==null?Double.NaN:p.optDouble("percent");
-            String code=item.optString("error");
-            if(("otc-key-or-plan".equals(code)||"limit".equals(code)))otcNote=Engine.feedError(code);
-            if(data==null||data.optBoolean("stale",true)){
-                rows.put(name,label+(data!=null?"شموع قديمة":item.optString("error").equals("payout-low")?"معلّق • "+pct+"%":Engine.feedError(code)));continue;
-            }
-            if(!validSource(data,name))continue;
-            if(!name.equals(data.getString("symbol"))||!"1min".equals(data.getString("interval"))||!"UTC".equals(data.getString("timezone")))continue;
-            JSONArray bars=data.getJSONArray("candles");
+            JSONObject item=results.getJSONObject(j);
+            String code=item.getString("code");
+            if(!batch.contains(code))continue;
+            String name=code.replace("_otc"," OTC");
+            String label=name+" • "+Instant.now().toString().substring(11,16)+" UTC • ";
+            double pct=item.optDouble("pct");
+            rows.put(code,label+(pct<=85?"معلّق • "+pct+"%":"بانتظار عائد وشموع حديثة"));
+            if(!item.optBoolean("eligible"))continue;
+            JSONArray bars=item.getJSONArray("bars");
+            if(bars.length()<60)continue;
             double[][] prices=new double[bars.length()][4];long time=0;
             for(int k=0;k<bars.length();k++){
                 JSONObject b=bars.getJSONObject(k);
-                long t=stamp(b);if(t<=time)throw new JSONException("time");time=t;
+                long t=b.getLong("time")*1000;
+                if(t%60000!=0||k>0&&t-time!=60000)throw new JSONException("time");
+                time=t;
                 prices[k]=new double[]{b.getDouble("open"),b.getDouble("high"),b.getDouble("low"),b.getDouble("close")};
             }
-            JSONObject votes=data.getJSONObject("analysis").getJSONObject("votes");
-            String[] keys={"RSI","MACD","EMA 20/50","Bollinger","Price Action"};
-            int[] base=new int[5];for(int k=0;k<5;k++)base[k]=votes.getInt(keys[k]);
-            int[] readings=Engine.analyze(prices,base);
+            int[] readings=Engine.analyze(prices,Engine.baseVotes(prices));
             int side=Engine.confirmed(readings);
-            long now=System.currentTimeMillis(),age=now-time-60000;
-            if(age<0||age>=60000){rows.put(name,label+"بانتظار شمعة حديثة");continue;}
-            {
-                caption=name+"   •   "+data.getString("source")+"   •   "+Instant.ofEpochMilli(time).toString();
-                details=Engine.report(readings);latest=prices;
-            }
-            boolean eligible=p!=null&&"OTCharts".equals(p.optString("source"))&&platform.equals(p.optString("platform"))
-                &&p.optBoolean("open")&&name.equals(p.optString("symbol"))&&validSource(data,name)
-                &&Engine.eligible(pct,now-p.getLong("observedAt"),age);
-            if(side!=0&&eligible){
-                signal=name+" • "+(side>0?"صعود":"هبوط")+" • "+("عائد مرصود "+pct+"%")+" • "+Instant.ofEpochMilli(time+60000);
-                signalUntil=time+120000;
-            }
-            rows.put(name,label+data.getString("source")+"  •  "+prices[prices.length-1][3]+"  •  "+
-               (side==0?"انتظار":side>0?"صعود":"هبوط")+(eligible?"  •  "+pct+"%":"  •  دون تنفيذ"));
-            if(eligible&&side!=0&&!stopped&&!store.contains("pending")&&Engine.allowed(store.getLong("net",0),stake,loss,profit)){
-                JSONObject trade=new JSONObject().put("symbol",name).put("side",side).put("stake",stake).put("pct",pct).put("minute",time+120000);
-                if(!store.edit().putString("pending",trade.toString()).commit())halt("تعذّر حفظ المحاكاة");
+            long now=System.currentTimeMillis();
+            if(!Engine.eligible(pct,now-item.getLong("observedAt"),now-time-60000))continue;
+            caption=name+" • "+Instant.ofEpochMilli(time);latest=prices;details=Engine.report(readings);
+            rows.put(code,label+pct+"% • "+(side==0?"انتظار":side>0?"صعود":"هبوط"));
+            if(side!=0&&!stopped&&!store.contains("pending")&&allowed()){
+                JSONObject trade=new JSONObject().put("symbol",name).put("venue",venue).put("code",code)
+                    .put("side",side).put("stake",stake).put("pct",pct).put("minute",time+120000);
+                if(stopped)return;
+                if(!store.edit().putString("pending",trade.toString()).commit()){halt("تعذّر حفظ المحاكاة");return;}
+                signal=rows.get(code);signalUntil=time+120000;
             }
         }
-    }
-    boolean validSource(JSONObject d,String name){
-        return "OTCharts".equals(d.optString("source"))&&Engine.matches(platform,d.optString("platform"),d.optString("venue"))
-            &&name.equals(d.optString("symbol"))&&"1min".equals(d.optString("interval"))&&"UTC".equals(d.optString("timezone"));
+        if(!stopped)status="محاكاة • آخر فحص لكل زوج\n"+String.join("\n",rows.values());
     }
     void reconcile()throws Exception{
         JSONObject t=new JSONObject(store.getString("pending","{}"));
-        long minute=t.getLong("minute");String name=t.getString("symbol");
+        long minute=t.getLong("minute");
         if(System.currentTimeMillis()<minute+60000)return;
-        JSONObject d=Api.member.get("analyze?interval=1min&platform="+URLEncoder.encode(platform,"UTF-8")+"&symbol="+URLEncoder.encode(name,"UTF-8"));
-        if(!validSource(d,name)||stopped)return;
-        JSONArray bars=d.getJSONArray("candles");
-        for(int i=0;i<bars.length();i++){
-            JSONObject b=bars.getJSONObject(i);if(stamp(b)!=minute)continue;
+        String code=t.optString("code",t.getString("symbol").replace("/","").replace(" OTC","_otc"));
+        JSONObject d=request(t.optString("venue","quotex"),Collections.singletonList(code),minute);
+        if(stopped||!code.equals(d.getString("code")))return;
+        JSONObject b=d.optJSONObject("bar");
+        if(b!=null&&b.getLong("time")*1000==minute){
             long pnl=Engine.settle(t.getLong("stake"),t.getDouble("pct"),t.getInt("side"),b.getDouble("open"),b.getDouble("close"));
             t.put("pnl",pnl).put("entry",b.getDouble("open")).put("exit",b.getDouble("close"));
-            break;
+
         }
         if(!t.has("pnl")&&System.currentTimeMillis()<minute+660000)return;
         JSONArray history=new JSONArray(store.getString("history","[]"));history.put(t);

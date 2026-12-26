@@ -10,6 +10,7 @@ import android.webkit.*;
 import android.net.Uri;
 import org.json.*;
 import java.util.concurrent.*;
+import java.util.*;
 import java.time.Instant;
 
 public class Main extends Activity {
@@ -154,6 +155,29 @@ public class Main extends Activity {
     void members(JSONArray list)throws Exception{
         page=6;body.removeAllViews();text("طلبات الأعضاء   /   "+list.length(),23,SILVER);
         message=text("",14,MUTED);button("تحديث",true,()->task(()->Api.admin.call("members/admin",null),o->members((JSONArray)o)));
+        TextView dataState=card("بيانات Quotex • للإدارة فقط");
+        EditText key=field("مفتاح بيانات مؤقت عند غياب مفتاح الخادم • ينتهي بالإيقاف أو إعادة التشغيل",129,"");
+        key.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
+        key.setSaveEnabled(false);
+        Done update=o->{
+            JSONObject d=(JSONObject)o;
+            dataState.setText((d.getBoolean("enabled")?"الفحص مسموح • توفر العوائد غير مضمون":"الفحص متوقف")+
+                (d.optBoolean("configured")?" • مفتاح الخادم موجود":" • لا يوجد مفتاح دائم")+"\nسقف طلبات البيانات اليومي "+d.getInt("perDay"));
+        };
+        button("حالة البيانات",false,()->task(()->Api.admin.get("members/mobile-admin"),update));
+        for(boolean enable:new boolean[]{true,false})
+            button(enable?"تشغيل بيانات السوق":"إيقاف بيانات السوق",false,()->{
+                String token=enable?key.getText().toString().trim():"";key.setText("");
+                if(enable&&token.isEmpty()){
+                    task(()->{
+                        JSONObject current=Api.admin.get("members/mobile-admin");
+                        if(current.optBoolean("enabled"))return current;
+                        if(!current.optBoolean("configured"))throw new java.io.IOException("يلزم مفتاح بيانات Quotex من الإدارة لتشغيل الفحص");
+                        return Api.admin.call("members/mobile-admin",new JSONObject().put("enabled",true));
+                    },update);return;
+                }
+                task(()->Api.admin.call("members/mobile-admin",new JSONObject().put("enabled",enable).put("token",token)),update);
+            });
         button("خروج الإدارة",false,()->logout(Api.admin));
         for(int i=0;i<list.length();i++){
             JSONObject user=list.getJSONObject(i);String num=user.getString("id"),state=user.getString("status");
@@ -167,38 +191,84 @@ public class Main extends Activity {
         task(()->{try{api.call(api==Api.admin?"members/admin-logout":"members/logout",new JSONObject());}catch(Exception ignored){}finally{api.clear();}return null;},o->show(0));
     }
     SharedPreferences prefs(){return Radar.prefs(this,id,platform);}
-    long value(EditText f){
-        long v=new java.math.BigDecimal(f.getText().toString().replace('٫','.')).movePointRight(2).longValueExact();
-        if(v<=0||v>100000000)throw new IllegalArgumentException();return v;
+    void watch(EditText edit,Runnable change){
+        edit.addTextChangedListener(new android.text.TextWatcher(){
+            public void beforeTextChanged(CharSequence s,int a,int b,int c){}
+            public void onTextChanged(CharSequence s,int a,int b,int c){}
+            public void afterTextChanged(android.text.Editable s){change.run();}
+        });
+    }
+    Button chip(LinearLayout row,String label,Runnable click){
+        Button b=new Button(this);b.setText(label);b.setAllCaps(false);b.setTextSize(14);
+        b.setMinWidth(0);b.setMinimumWidth(0);pad(b,1);b.setTextColor(SILVER);b.setBackground(panel(false));
+        b.setOnClickListener(v->{if(!busy)click.run();});
+        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,dp(48),1);lp.setMargins(2,5,2,2);row.addView(b,lp);return b;
+    }
+    EditText number(String label,String key,Runnable refresh){
+        SharedPreferences p=prefs();
+        EditText edit=field(label,8194,p.getString(key,""));
+        watch(edit,()->{p.edit().putString(key,edit.getText().toString()).apply();refresh.run();});
+        return edit;
+    }
+    class Amount {
+        EditText input;boolean percent;
+        Amount(String label,String key,Runnable refresh){
+            percent=prefs().getBoolean(key+"%",false);
+            input=number(label,key,refresh);
+            LinearLayout row=new LinearLayout(Main.this);body.addView(row);
+            Button toggle=chip(row,percent?"%":"$",()->{});
+            toggle.setContentDescription(label+" • تبديل الدولار والنسبة");
+            toggle.setOnClickListener(v->{
+                percent=!percent;toggle.setText(percent?"%":"$");
+                prefs().edit().putBoolean(key+"%",percent).apply();refresh.run();
+            });
+            for(String n:new String[]{"1","2","3","4","5","10"})chip(row,n,()->input.setText(n));
+        }
+        long cents(long base){return Engine.amountCents(input.getText().toString(),percent,base);}
     }
     void dashboard(){
-        text("رادار الأسواق  /  "+platform,23,SILVER);
-        button("الأزواج والمؤشرات   •   Quotex",true,()->show(7));
-        button("عرض الاستراتيجيات والمؤشرات",false,()->new AlertDialog.Builder(this).setTitle("قراءات المحرك").setItems(Engine.names,null).setPositiveButton("إغلاق",null).show());
-        signal=text("",14,MUTED);
-        button("فتح "+platform+" للمراجعة اليدوية",false,()->show(2));
-        card("محاكاة محلية فقط   •   شموع دقيقة\n٦ من ٨ أساسية وتأييد إضافي   /   الحد الأدنى للعائد ٨٥٪");
-        text("٢٤ قراءة • رادار الخادم يدعم ١٠ أزواج OTC بالتناوب. باقي الأصول من شاشة الأزواج حسب خطة البيانات.",14,MUTED);
+        SharedPreferences p=prefs();venue=p.getString("venue","quotex");
+        ArrayList<String> codes=new ArrayList<>(selected(catalog()));
+        text("محاكاة Quotex • "+(venue.equals("quotex")?"OTC":"عادي"),22,SILVER);
+        live=card(Radar.status);
+        button("اختيار الأزواج • "+codes.size()+" محدد",true,()->show(7));
+        card("محاكاة محلية فقط • عائد أعلى من ٨٥٪ حصراً. يبقى الزوج محدداً ويُعاد فحصه بالتناوب.");
         if(Radar.instance==null){
-            SharedPreferences p=prefs();
-            EditText bet=field("مبلغ الصفقة الافتراضي بالدولار",8194,p.getString("bet","")),
-              loss=field("وقف الخسارة بالدولار",8194,p.getString("loss","")),profit=field("جني الأرباح بالدولار",8194,p.getString("profit",""));
-            button("تشغيل المحرك الموحّد",true,()->{
+            TextView preview=new TextView(this);preview.setTextColor(SILVER);pad(preview,12);
+            Amount[] a=new Amount[3];EditText[] base=new EditText[1];
+            Runnable recalc=()->{
                 try{
-                    long b=value(bet),l=value(loss),g=value(profit);
-                    if(b>l)throw new IllegalArgumentException();
-                    p.edit().putString("bet",Radar.amount(b)).putString("loss",Radar.amount(l)).putString("profit",Radar.amount(g)).apply();
+                    String raw=base[0].getText().toString().trim();
+                    long balance=raw.isEmpty()?0:Engine.amountCents(raw,false,0);
+                    long b=a[0].cents(balance),l=a[1].cents(balance),g=a[2].cents(balance);
+                    if(b>l||balance>0&&l>balance)throw new IllegalArgumentException();
+                    preview.setText("بالدولار • الصفقة "+Radar.amount(b)+" • وقف الخسارة "+Radar.amount(l)+" • الهدف "+Radar.amount(g));
+                    preview.setTag(new long[]{b,l,g});
+                }catch(Exception e){preview.setTag(null);preview.setText("أكمل القيم • الصفقة ضمن وقف الخسارة والوقف ضمن الرصيد. النسب تتطلب رصيداً ومبلغاً يعادل سنتاً على الأقل.");}
+            };
+            base[0]=number("رصيد بداية المحاكاة بالدولار • مطلوب للنسب فقط","base",recalc);
+            text("اضغط $ أو % لتبديل الوحدة لكل قيمة. الحدود لكل جلسة.",14,MUTED);
+            a[0]=new Amount("مبلغ الصفقة","bet",recalc);
+            a[1]=new Amount("وقف الخسارة","loss",recalc);
+            a[2]=new Amount("جني الأرباح","profit",recalc);
+            body.addView(preview);recalc.run();
+            button("بدء النسخ التجريبي",true,()->{
+                if(codes.isEmpty()){warn("اختر زوجاً واحداً على الأقل");return;}
+                long[] v=(long[])preview.getTag();if(v==null){warn(preview.getText().toString());return;}
+                try{
                     if(Build.VERSION.SDK_INT>=33&&checkSelfPermission("android.permission.POST_NOTIFICATIONS")!=0)
                         requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"},27);
-                    startForegroundService(new Intent(this,Radar.class).putExtra("platform",platform).putExtra("id",id).putExtra("stake",b).putExtra("loss",l).putExtra("profit",g));
+                    startForegroundService(new Intent(this,Radar.class).putExtra("platform",platform).putExtra("id",id)
+                        .putExtra("venue",venue).putStringArrayListExtra("codes",codes).putExtra("stake",v[0]).putExtra("loss",v[1]).putExtra("profit",v[2]));
                     ui.postDelayed(()->{if(page==1)show(1);},450);
-                }catch(Exception e){warn("أدخل مبالغ موجبة ضمن حد الخسارة وبدقة سنت");}
+                }catch(Exception e){warn("تعذر تشغيل المحاكاة");}
             });
         }else button("إيقاف الرادار",true,()->{Radar active=Radar.instance;if(active!=null)active.halt("توقف الرادار");ui.postDelayed(()->{if(page==1)show(1);},300);});
         text("المتابعة بالخلفية أثناء ظهور إشعار الخدمة",14,MUTED);
         wasRunning=Radar.instance!=null;
         caption=text("",13,MUTED);chart=new Candles(this);body.addView(chart,-1,dp(170));
-        live=card(Radar.status);
+        signal=text("",14,MUTED);
+        button("عرض الاستراتيجيات والمؤشرات",false,()->new AlertDialog.Builder(this).setTitle("قراءات المحرك").setItems(Engine.names,null).setPositiveButton("إغلاق",null).show());
         indicatorDetails=text("",15,MUTED);
     }
     void broker(){
@@ -248,129 +318,68 @@ public class Main extends Activity {
         if(clean.matches("[A-Z]{6}"))clean=clean.substring(0,3)+"/"+clean.substring(3);
         return clean+("quotex".equals(venue)?" OTC":"");
     }
-    void markets(){
-        boolean otc="quotex".equals(venue);
-        text(otc?"Quotex   /   OTC":"Quotex   /   السوق العادي",22,SILVER);
-        button(otc?"عرض السوق العادي":"عرض OTC",false,()->{venue=otc?"quotex_live":"quotex";show(7);});
-        SharedPreferences storage=prefs();
-        String cache=storage.getString("catalog-"+venue,null);
-        JSONArray list;
+    List<String> catalog(){
+        List<String> codes=new ArrayList<>();
         try{
-            list=cache!=null?new JSONArray(cache):otc?new JSONObject(Api.read(getAssets().open("symbols.json"))).getJSONArray("catalog"):new JSONArray();
-        }catch(Exception e){warn("تعذرت قراءة القائمة");return;}
-        text(cache!=null?"آخر تحديث • "+storage.getString("updated-"+venue,""):
-            otc?"قائمة مرجعية من OTCharts، لا تثبت فتح السوق":"حدّث القائمة بمفتاح يشمل quotex_live لعرض رموز السوق العادي.",14,MUTED);
-        text("كل تحديث أو قراءة شموع يستهلك طلباً من خطتك. المفتاح يذهب إلى OTCharts فقط ولا يُحفظ على الجهاز.",14,MUTED);
-        EditText key=field("مفتاح بيانات OTCharts",129,"");
-        key.setSaveEnabled(false);key.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
-        button("تحديث كل رموز السوق المختار",true,()->{
-            String token=key.getText().toString().trim();key.setText("");
-            task(()->DirectFeed.catalog(token,venue),o->{
-                storage.edit().putString("catalog-"+venue,o.toString()).putString("updated-"+venue,Instant.now().toString()).apply();
-                show(7);
-            });
+            String cache=prefs().getString("catalog-"+venue,null);
+            JSONArray arr=cache!=null?new JSONArray(cache):venue.equals("quotex")?
+                new JSONObject(Api.read(getAssets().open("symbols.json"))).getJSONArray("catalog"):new JSONArray();
+            for(int i=0;i<arr.length();i++)codes.add(arr.getString(i));
+        }catch(Exception e){warn("تعذرت قراءة القائمة");}
+        return codes;
+    }
+    Set<String> selected(List<String> codes){
+        return Engine.picks(codes,prefs().getStringSet("picks-"+venue,Collections.singleton(prefs().getString("selected-"+venue,""))));
+    }
+    void markets(){
+        button("حفظ والعودة للرادار",true,()->show(1));
+        if(Radar.instance!=null){card("أوقف الرادار قبل تغيير الأزواج");return;}
+        boolean otc=venue.equals("quotex");
+        text(otc?"Quotex • OTC":"Quotex • السوق العادي",21,SILVER);
+        button(otc?"التبديل إلى السوق العادي":"التبديل إلى OTC",false,()->{
+            venue=otc?"quotex_live":"quotex";prefs().edit().putString("venue",venue).apply();show(7);
         });
-        button("فحص الخطة والحصة",false,()->{
-            String token=key.getText().toString().trim();key.setText("");
-            task(()->DirectFeed.usage(token,venue),o->warn((String)o));
-        });
-        if(list.length()>0&&Radar.instance==null){
-            button("فحص القائمة كاملة بالتناوب",false,()->{
-                String token=key.getText().toString().trim();
-                if(!token.matches("otc_live_[a-zA-Z0-9_-]{12,}")){warn("أدخل مفتاح بيانات OTCharts");return;}
-                new AlertDialog.Builder(this).setTitle("فحص لمرة واحدة").setMessage(
-                    "قراءة "+list.length()+" رمزاً بالتتابع، طلب كل دقيقة تقريباً من حصتك. قد تتكرر المحاولة عند انقطاع الشبكة. يبقى المفتاح في الذاكرة أثناء الفحص. لا تُفتح أي صفقة.")
-                    .setNegativeButton("إلغاء",null).setPositiveButton("ابدأ الفحص",(dialog,which)->{
-                        if(Radar.instance!=null)return;
-                        String[] all=new String[list.length()];
-                        for(int j=0;j<all.length;j++)all[j]=list.optString(j);
-                        key.setText("");
-                        Radar.requested=new Radar.Sweep(id,venue,token,all);
-                        try{
-                            startForegroundService(new Intent(this,Radar.class).putExtra("id",id).putExtra("platform",platform).putExtra("sweep",true));
-                            show(1);
-                        }catch(Exception e){Radar.requested=null;warn("تعذّر بدء الخدمة");}
-                    }).show();
-            });
-        }
-        EditText search=field("بحث ضمن "+list.length()+" رمزاً • اضغط على الزوج لاختياره",1,"");
-        String selected=storage.getString("selected-"+venue,"");
-        TextView choice=card("اختر رمزاً من القائمة");
-        java.util.ArrayList<String> codes=new java.util.ArrayList<>();
-        for(int i=0;i<list.length();i++)codes.add(list.optString(i));
-        if(codes.contains(selected))choice.setText(titleFor(selected));
-        TextView summary=text("",15,SILVER);
-        Candles plot=new Candles(this);
-        TextView report=new TextView(this);report.setTextColor(SILVER);report.setTextSize(16);report.setLineSpacing(dp(5),1);
-        button("تحليل الزوج المحدد • ٢٤ قراءة",true,()->{
-            String code=storage.getString("selected-"+venue,"");
-            if(!codes.contains(code)){warn("اختَر رمزاً من القائمة أولاً");return;}
-            String token=key.getText().toString().trim();key.setText("");plot.update(null);report.setText("");summary.setText("");
-            task(()->new DirectFeed(token,venue,code),o->{
-                DirectFeed d=(DirectFeed)o;plot.update(d.bars);
-                long age=Instant.now().getEpochSecond()-d.start;
-                summary.setText(titleFor(code)+" • "+Instant.ofEpochSecond(d.start)+"\n"+d.bars[d.bars.length-1][3]+" • "+
-                    (age>=120||age<60?"بيانات قديمة":d.direction==0?"انتظار":d.direction>0?"صعود":"هبوط")+" • قراءة فقط");
-                report.setText(Engine.report(d.votes));
-                scroll.post(()->scroll.smoothScrollTo(0,summary.getTop()));
-            });
-        });
-        body.addView(plot,-1,dp(170));body.addView(report);
-        android.widget.GridLayout grid=new android.widget.GridLayout(this);
-        grid.setColumnCount(2);body.addView(grid);
-        Runnable filter=()->{
-            grid.removeAllViews();
-            String s=search.getText().toString().toUpperCase(java.util.Locale.US).replace("/","").trim();
+        text("يُفحص السوق الحالي فقط. القائمة مرجعية ولا تثبت فتح الأزواج.",14,MUTED);
+        button("تحديث قائمة السوق",false,()->task(()->Api.member.call("members/mobile-markets",new JSONObject().put("venue",venue)),o->{
+            JSONObject d=(JSONObject)o;
+            if(!d.optBoolean("enabled")){warn("بانتظار تفعيل البيانات من الإدارة");return;}
+            if(!venue.equals(d.getString("venue")))throw new JSONException("venue");
+            prefs().edit().putString("catalog-"+venue,d.getJSONArray("codes").toString()).apply();show(7);
+        }));
+        List<String> codes=catalog();Set<String> picks=selected(codes);
+        TextView count=text("",16,SILVER);
+        EditText query=field("بحث عن زوج",1,"");
+        LinearLayout actions=new LinearLayout(this);body.addView(actions);
+        LinearLayout grid=stack();body.addView(grid);
+        Runnable save=()->{
+            count.setText("المحدد "+picks.size()+" من "+codes.size());
+            prefs().edit().putStringSet("picks-"+venue,new HashSet<>(picks)).apply();
+        };
+        Runnable draw=()->{
+            grid.removeAllViews();LinearLayout row=null;int n=0;
             for(String code:codes){
                 String name=titleFor(code);
-                if(!name.replace("/","").toUpperCase(java.util.Locale.US).contains(s))continue;
-                Button item=new Button(this);item.setText(name);item.setAllCaps(false);item.setTextSize(14);
-                boolean picked=code.equals(storage.getString("selected-"+venue,""));
-                item.setBackground(panel(picked));item.setTextColor(picked?BLACK:SILVER);
-                GridLayout.LayoutParams lp=new GridLayout.LayoutParams();
-                lp.columnSpec=GridLayout.spec(GridLayout.UNDEFINED,1f);lp.width=0;lp.height=dp(54);lp.setMargins(dp(3),dp(3),dp(3),dp(3));
-                grid.addView(item,lp);
-                item.setOnClickListener(v->{
-                    if(busy)return;
-                    storage.edit().putString("selected-"+venue,code).apply();
-                    choice.setText(name);summary.setText("");report.setText("");plot.update(null);
-                    for(int j=0;j<grid.getChildCount();j++){
-                        Button cell=(Button)grid.getChildAt(j);
-                        cell.setBackground(panel(cell==v));cell.setTextColor(cell==v?BLACK:SILVER);
-                    }
-                    scroll.smoothScrollTo(0,key.getTop()-dp(44));
-                });
+                if(!name.replace("/","").toLowerCase(Locale.US).contains(query.getText().toString().trim().replace("/","").toLowerCase(Locale.US)))continue;
+                if(n++%2==0){row=new LinearLayout(this);grid.addView(row);}
+                Button b=chip(row,name,()->{});
+                Runnable mark=()->{
+                    boolean on=picks.contains(code);b.setText((on?"✓ ":"")+name);b.setTextColor(on?BLACK:SILVER);b.setBackground(panel(on));
+                };
+                mark.run();b.setOnClickListener(v->{if(busy)return;if(!picks.remove(code))picks.add(code);mark.run();save.run();});
             }
         };
-        search.addTextChangedListener(new android.text.TextWatcher(){
-            public void beforeTextChanged(CharSequence s,int a,int b,int c){}
-            public void onTextChanged(CharSequence s,int a,int b,int c){}
-            public void afterTextChanged(android.text.Editable e){filter.run();}
-        });
-        filter.run();
-        button("دليل مفتاح البيانات",false,()->external("https://otcharts.com/api-key"));
-        button("العودة للرادار",false,()->show(1));
+        chip(actions,"تحديد الكل",()->{picks.addAll(codes);save.run();draw.run();});
+        chip(actions,"مسح التحديد",()->{picks.clear();save.run();draw.run();});
+        watch(query,draw);save.run();draw.run();
+        button("العودة للرادار",true,()->show(1));
     }
     void account(){
-        text("العضو   /   "+id,24,SILVER);
-        card("قراءة الرصيد تتطلب ربط "+platform+" معتمداً في إعدادات عضويتك. الأوامر المالية غير مفعّلة.");
-        button("فحص إعدادات خادم البيانات",false,()->task(()->Api.member.get("health"),o->{
-            JSONObject h=(JSONObject)o,k=h.getJSONObject("otcDataKeyConfigured");
-            message.setText("Render • مفتاح "+platform+(k.optBoolean(platform)?" موجود، صلاحية الخطة تتطلب فحص الرادار":" غير مهيأ")+" • سقف طلبات OTC اليومي "+h.optInt("otcDailyRequestCap")+" • لا تنفيذ مالي");
-        }));
-        for(String path:new String[]{"demo-account","real-balance"})
-            button(path.equals("demo-account")?"فحص الحساب التجريبي":"فحص الحساب الحقيقي",false,()->task(()->{
-                if(!platform.equals(Api.member.get("members/me").getJSONObject("settings").getString("platform")))throw new java.io.IOException("منصة العضوية ليست "+platform);
-                return Api.member.get("members/"+path);
-            },o->{JSONObject a=(JSONObject)o;if(platform.equals(a.getString("platform")))message.setText("الرصيد من الموصل • "+a.getDouble("balance"));}));
-        button("الأزواج والمؤشرات",true,()->show(7));
-        button("دعم المزوّد • مشكلة 402",false,()->external("https://otcharts.com/contact"));
+        text("العضو • "+id,23,SILVER);
+        card("الحساب التجريبي والحقيقي غير مربوطين بالمحرك. لعرض الرصيد سجّل الدخول داخل المنصة. المحاكاة المحلية لا ترسل أوامر مالية.");
+        button("فتح Quotex لعرض الحساب",true,()->show(2));
+        button("اختيار الأزواج",false,()->show(7));
         button("مسح جلسة المنصة من الجهاز",false,this::clearWeb);
         button("خروج وإيقاف الرادار",true,()->{clearWeb();logout(Api.member);});
-    }
-    void external(String url){
-        try{startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse(url)));}
-        catch(ActivityNotFoundException e){warn(url);}
     }
     void clearWeb(){
         if(web!=null){if(web.getParent()!=null)((ViewGroup)web.getParent()).removeView(web);web.stopLoading();web.clearCache(true);web.destroy();web=null;}
