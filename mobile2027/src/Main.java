@@ -19,7 +19,8 @@ public class Main extends Activity {
     LinearLayout root,body;
     ScrollView scroll;
     WebView web;
-    String id="";
+    String id="",platform=Engine.QX;
+    TextView signal;
     int page;
     boolean busy;
     TextView message,live,caption;
@@ -67,11 +68,15 @@ public class Main extends Activity {
         logo.animate().alpha(1).scaleX(1).scaleY(1).setDuration(1050).start();
         text("BT5AB   /   2027",26,SILVER).setGravity(Gravity.CENTER);
         text("A U T O    C O P Y",13,MUTED).setGravity(Gravity.CENTER);
-        ui.postDelayed(()->{if(Radar.instance!=null)id=Radar.instance.id;show(id.isEmpty()?0:1);},1450);
+        ui.postDelayed(()->{Radar r=Radar.instance;if(r!=null){id=r.id;platform=r.platform;}show(id.isEmpty()?0:1);},1450);
         ui.post(refresh);
     }
     final Runnable refresh=new Runnable(){public void run(){
         Radar session=Radar.instance;
+        if(signal!=null){
+            String note=session==null?"":session.activeSignal();
+            signal.setText(note.isEmpty()?"لا توجد إشارة حديثة":note+" • راجع السعر والعائد يدوياً");
+        }
         if(live!=null&&page==1){
             if(wasRunning!=(session!=null))show(1);
             live.setText(Radar.status);
@@ -83,7 +88,7 @@ public class Main extends Activity {
         ui.postDelayed(this,2000);
     }};
     void show(int n){
-        page=n;live=null;root.removeAllViews();scroll=new ScrollView(this);body=stack();pad(body,17);
+        page=n;live=null;signal=null;root.removeAllViews();scroll=new ScrollView(this);body=stack();pad(body,17);
         scroll.addView(body);root.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
         wolf(n==0?108:60);
         TextView header=text("BT5AB   /   AUTO COPY   2027",15,SILVER);header.setLetterSpacing(.09f);header.setGravity(Gravity.CENTER);
@@ -129,7 +134,7 @@ public class Main extends Activity {
                     if(admin){members((JSONArray)o);return;}
                     JSONObject me=(JSONObject)o;
                     if(!"approved".equals(me.getString("status"))){warn("pending".equals(me.optString("status"))?"طلبك بانتظار الموافقة":"العضوية غير معتمدة");return;}
-                    id=me.getString("id");
+                    id=me.getString("id");platform=getSharedPreferences("choices",MODE_PRIVATE).getString(id,Engine.QX);
                     SharedPreferences local=getSharedPreferences("broker-owner",MODE_PRIVATE);
                     if(!id.equals(local.getString("id",""))){
                         clearWeb(); local.edit().putString("id",id).apply();
@@ -155,13 +160,24 @@ public class Main extends Activity {
         if(api==Api.member){stopService(new Intent(this,Radar.class));id="";Radar.status="الرادار متوقف";}
         task(()->{try{api.call(api==Api.admin?"members/admin-logout":"members/logout",new JSONObject());}catch(Exception ignored){}finally{api.clear();}return null;},o->show(0));
     }
-    SharedPreferences prefs(){return Radar.prefs(this,id);}
+    SharedPreferences prefs(){return Radar.prefs(this,id,platform);}
     long value(EditText f){
         long v=new java.math.BigDecimal(f.getText().toString().replace('٫','.')).movePointRight(2).longValueExact();
         if(v<=0||v>100000000)throw new IllegalArgumentException();return v;
     }
     void dashboard(){
-        text("رادار الأسواق",26,SILVER);
+        text("رادار الأسواق  /  "+platform,23,SILVER);
+        if(Radar.instance==null){
+            String other=platform.equals(Engine.QX)?Engine.PO:Engine.QX;
+            button("التبديل إلى "+other,false,()->{
+                if(Radar.instance!=null)return;
+                if(web!=null){if(web.getParent()!=null)((ViewGroup)web.getParent()).removeView(web);web.destroy();web=null;}
+                platform=other;getSharedPreferences("choices",MODE_PRIVATE).edit().putString(id,platform).apply();
+                Radar.status="الرادار متوقف";show(1);
+            });
+        }
+        signal=text("",14,MUTED);
+        button("فتح "+platform+" للمراجعة اليدوية",false,()->show(2));
         card("محاكاة محلية فقط   •   شموع دقيقة\nتأكيد ٦ من ٨   /   الحد الأدنى للعائد ٨٥٪");
         text("الدعم والمقاومة، الترند، الاختراق الكاذب، حركة السعر، EMA، RSI، MACD وبولينجر",14,MUTED);
         if(Radar.instance==null){
@@ -175,7 +191,7 @@ public class Main extends Activity {
                     p.edit().putString("bet",Radar.amount(b)).putString("loss",Radar.amount(l)).putString("profit",Radar.amount(g)).apply();
                     if(Build.VERSION.SDK_INT>=33&&checkSelfPermission("android.permission.POST_NOTIFICATIONS")!=0)
                         requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"},27);
-                    startForegroundService(new Intent(this,Radar.class).putExtra("id",id).putExtra("stake",b).putExtra("loss",l).putExtra("profit",g));
+                    startForegroundService(new Intent(this,Radar.class).putExtra("platform",platform).putExtra("id",id).putExtra("stake",b).putExtra("loss",l).putExtra("profit",g));
                     ui.postDelayed(()->{if(page==1)show(1);},450);
                 }catch(Exception e){warn("أدخل مبالغ موجبة ضمن حد الخسارة وبدقة سنت");}
             });
@@ -186,8 +202,11 @@ public class Main extends Activity {
         live=card(Radar.status);
     }
     void broker(){
-        text("Quotex",22,SILVER);
+        boolean pocket=Engine.PO.equals(platform);
+        text(platform,22,SILVER);
+        signal=text("",14,MUTED);
         text("تسجيل الدخول داخل موقع المنصة فقط. لا يقرأ التطبيق بيانات الحساب من الصفحة.",14,MUTED);
+        if(pocket)button("دخول بوكيت • النسخ من Social Trading داخل المنصة",false,()->web.loadUrl("https://pocketoption.com/ar/login/"));
         button("إعادة تحميل المنصة",false,()->web.reload());
         if(web==null){
             web=new WebView(this);WebSettings s=web.getSettings();
@@ -197,19 +216,19 @@ public class Main extends Activity {
             web.setWebViewClient(new WebViewClient(){
                 public boolean shouldOverrideUrlLoading(WebView v,WebResourceRequest r){
                     Uri u=r.getUrl();String h=u.getHost();
-                    boolean ok="https".equals(u.getScheme())&&h!=null&&(h.equals("quotex.com")||h.endsWith(".quotex.com")||h.equals("qxbroker.com")||h.endsWith(".qxbroker.com"))&&(u.getPort()==-1||u.getPort()==443);
+                    boolean ok="https".equals(u.getScheme())&&h!=null&&(pocket?(h.equals("pocketoption.com")||h.endsWith(".pocketoption.com")):(h.equals("quotex.com")||h.endsWith(".quotex.com")||h.equals("qxbroker.com")||h.endsWith(".qxbroker.com")))&&(u.getPort()==-1||u.getPort()==443);
                     if(!ok&&r.isForMainFrame()&&page==2)warn("تم حظر الانتقال إلى نطاق خارجي");
                     return !ok;
                 }
                 public void onPageFinished(WebView v,String url){CookieManager.getInstance().flush();}
             });
-            web.loadUrl("https://quotex.com/ar/sign-in/");
+            web.loadUrl(pocket?"https://pocketoption.com/ar/cabinet/try-demo/":"https://quotex.com/ar/sign-in/");
         }
         if(web.getParent()!=null)((ViewGroup)web.getParent()).removeView(web);
-        root.removeView(scroll);root.addView(scroll,-1,dp(200));root.addView(web,new LinearLayout.LayoutParams(-1,0,1));
+        root.removeView(scroll);root.addView(scroll,-1,Math.min(dp(280),getResources().getDisplayMetrics().heightPixels/3));root.addView(web,new LinearLayout.LayoutParams(-1,0,1));
     }
     void history(){
-        text("سجل المحاكاة",24,SILVER);
+        text("سجل المحاكاة • "+platform,24,SILVER);
         SharedPreferences p=prefs();
         try{
             JSONArray a=new JSONArray(p.getString("history","[]"));int wins=0,losses=0,draws=0;
@@ -226,14 +245,47 @@ public class Main extends Activity {
     }
     void account(){
         text("العضو   /   "+id,24,SILVER);
-        card("قراءة الرصيد تتطلب ربط Quotex معتمداً في إعدادات عضويتك. الأوامر المالية غير مفعّلة.");
+        card("قراءة الرصيد تتطلب ربط "+platform+" معتمداً في إعدادات عضويتك. الأوامر المالية غير مفعّلة.");
+        button("فحص إعدادات خادم البيانات",false,()->task(()->Api.member.get("health"),o->{
+            JSONObject h=(JSONObject)o,k=h.getJSONObject("otcDataKeyConfigured");
+            message.setText("Render • مفتاح "+platform+(k.optBoolean(platform)?" موجود، صلاحية الخطة تتطلب فحص الرادار":" غير مهيأ")+" • سقف طلبات OTC اليومي "+h.optInt("otcDailyRequestCap")+" • لا تنفيذ مالي");
+        }));
         for(String path:new String[]{"demo-account","real-balance"})
             button(path.equals("demo-account")?"فحص الحساب التجريبي":"فحص الحساب الحقيقي",false,()->task(()->{
-                if(!"Quotex".equals(Api.member.get("members/me").getJSONObject("settings").getString("platform")))throw new java.io.IOException("منصة العضوية ليست Quotex");
+                if(!platform.equals(Api.member.get("members/me").getJSONObject("settings").getString("platform")))throw new java.io.IOException("منصة العضوية ليست "+platform);
                 return Api.member.get("members/"+path);
-            },o->{JSONObject a=(JSONObject)o;if("Quotex".equals(a.getString("platform")))message.setText("الرصيد من الموصل • "+a.getDouble("balance"));}));
+            },o->{JSONObject a=(JSONObject)o;if(platform.equals(a.getString("platform")))message.setText("الرصيد من الموصل • "+a.getDouble("balance"));}));
+        text("قراءة OTC مباشرة",21,SILVER);
+        text("اختياري • مفتاح OTCharts فقط. يُرسل للمزوّد وحده ثم يُمسح من الحقل. الخطة المجانية لا تشمل العوائد. طلب الشموع يستهلك من حصتك.",14,MUTED);
+        button("دليل مفتاح البيانات",false,()->external("https://otcharts.com/api-key"));
+        button("دعم المزوّد • مشكلة 402",false,()->external("https://otcharts.com/contact"));
+        EditText key=field("مفتاح بيانات OTCharts",129,"");
+        key.setSaveEnabled(false);key.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
+        EditText pair=field("زوج OTC مثل EUR/USD OTC",1,"EUR/USD OTC");
+        button("فحص صلاحية المفتاح والحصة",false,()->{
+            String token=key.getText().toString().trim();key.setText("");
+            task(()->DirectFeed.usage(token,platform),o->warn((String)o));
+        });
+        TextView summary=text("",15,SILVER);
+        Candles plot=new Candles(this);
+        button("قراءة الشموع وتحليلها مرة واحدة",true,()->{
+            String token=key.getText().toString().trim(),name=pair.getText().toString().trim().toUpperCase(java.util.Locale.US);
+            key.setText("");plot.update(null);summary.setText("طلب بيانات فقط");
+            task(()->new DirectFeed(token,platform,name),o->{
+                DirectFeed d=(DirectFeed)o;
+                plot.update(d.bars);
+                boolean recent=Instant.now().getEpochSecond()-d.start<120;
+                summary.setText(platform+" • "+name+" • "+Instant.ofEpochSecond(d.start)+"\n"+d.bars[d.bars.length-1][3]+" • "+
+                    (!recent?"بيانات قديمة":d.direction==0?"انتظار":d.direction>0?"صعود":"هبوط")+" • تحليل وقت القراءة، دون تنفيذ");
+            });
+        });
+        body.addView(plot,-1,dp(170));
         button("مسح جلسة المنصة من الجهاز",false,this::clearWeb);
         button("خروج وإيقاف الرادار",true,()->{clearWeb();logout(Api.member);});
+    }
+    void external(String url){
+        try{startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse(url)));}
+        catch(ActivityNotFoundException e){warn(url);}
     }
     void clearWeb(){
         if(web!=null){if(web.getParent()!=null)((ViewGroup)web.getParent()).removeView(web);web.stopLoading();web.clearCache(true);web.destroy();web=null;}

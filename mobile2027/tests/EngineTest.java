@@ -7,6 +7,17 @@ public class EngineTest {
         System.out.println("PASS "+label);count++;
     }
     public static void main(String[] args){
+        check(Engine.providerError(402).contains("402"),"plan mismatch");
+        double[][] trend=new double[60][4];
+        for(int i=0;i<60;i++) trend[i]=new double[]{1+i,2+i,1+i,2+i};
+        check(Arrays.equals(Engine.baseVotes(trend),new int[]{0,1,1,0,1}),"phone EMA MACD price action RSI Bollinger");
+        for(double[] bar:trend)Arrays.fill(bar,1);
+        check(Arrays.equals(Engine.baseVotes(trend),new int[5]),"flat bars give no votes");
+        check(Engine.matches("Pocket Option","Pocket Option","otc"),"Pocket feed accepted");
+        check(Engine.matches("Quotex","Quotex","quotex"),"Quotex feed accepted");
+        check(!Engine.matches("Quotex","Pocket Option","otc"),"reject cross-platform prices");
+        check(!Engine.matches("Pocket Option","Pocket Option","quotex"),"reject mismatched venue");
+        check(Engine.feedError("otc-key-or-plan").contains("الخطة"),"show feed plan error");
         check(!Engine.eligible(84.99,0,0),"block below 85");
         check(Engine.eligible(85,0,0),"resume at 85");
         check(!Engine.eligible(Double.NaN,0,0),"missing payout");
@@ -39,6 +50,7 @@ public class EngineTest {
             double[][] sample=new double[in.nextInt()][4];
             for(double[] bar:sample)for(int j=0;j<4;j++)bar[j]=in.nextDouble();
             in.close();
+            System.out.println("Phone indicators on Render sample: "+Arrays.toString(Engine.baseVotes(sample)));
             System.out.println("Render candle count = "+sample.length+" ; votes = "+Arrays.toString(Engine.votes(sample,base)));
         }
     }

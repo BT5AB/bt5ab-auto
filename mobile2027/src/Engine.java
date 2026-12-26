@@ -1,6 +1,57 @@
 package com.bt5ab.auto2027;
 
 public final class Engine {
+    public static final String QX="Quotex", PO="Pocket Option";
+    public static boolean matches(String platform,String book,String venue){
+        return platform.equals(book) && ((QX.equals(platform)&&"quotex".equals(venue))||
+            (PO.equals(platform)&&"otc".equals(venue)));
+    }
+    public static String feedError(String code){
+        switch(code){
+            case "otc-key-or-plan":return "رفض مزوّد البيانات المفتاح أو الخطة";
+            case "limit":return "نفدت حصة طلبات البيانات";
+            case "otc-unavailable":return "مصدر الأسعار غير مهيّأ";
+            case "payout-unavailable":return "العائد غير متاح أو السوق مغلق";
+            case "otc-closed":return "السوق مغلق";
+            case "payout-low":return "العائد دون ٨٥٪";
+            default:return "بيانات غير متاحة";
+        }
+    }
+    static String providerError(int code){
+        switch(code){
+            case 401:return "مفتاح غير صالح أو بريد غير مؤكّد";
+            case 402:return "402 • راجع دعم OTCharts لتصحيح الخطة";
+            case 403:return "الأصل أو السوق خارج الخطة";
+            case 429:return "تم تجاوز حصة البيانات";
+            default:return "تعذر الحصول على بيانات OTCharts • "+code;
+        }
+    }
+    // Same recurrence as analysis.js for phone-only, read-only OTC snapshots.
+    static int[] baseVotes(double[][] b){
+        int n=b.length;
+        if(n<60)throw new IllegalArgumentException();
+        double e12=b[0][3],e26=e12,e20=e12,e50=e12,sig=0,g=0,l=0,mean=0,var=0;
+        for(int i=0;i<n;i++){
+            double[] row=b[i];
+            for(double x:row)if(!(x>0)||!Double.isFinite(x))throw new IllegalArgumentException();
+            double c=row[3];
+            if(row[1]<Math.max(row[0],c)||row[2]>Math.min(row[0],c))throw new IllegalArgumentException();
+            e12+=(c-e12)*2/13;e26+=(c-e26)*2/27;e20+=(c-e20)*2/21;e50+=(c-e50)*2/51;
+            sig+=(e12-e26-sig)*.2;
+            if(i>0){
+                double delta=c-b[i-1][3];
+                g=(i<=14?g:g*13/14)+Math.max(delta,0)/14;
+                l=(i<=14?l:l*13/14)+Math.max(-delta,0)/14;
+            }
+            if(i>=n-20)mean+=c/20;
+        }
+        for(int i=n-20;i<n;i++)var+=Math.pow(b[i][3]-mean,2)/20;
+        double r=g+l==0?50:100*g/(g+l),c=b[n-1][3],sd=Math.sqrt(var);
+        return new int[]{r>50&&r<70?1:r<50&&r>30?-1:0,(int)Math.signum(e12-e26-sig),
+            e20>e50&&c>e20?1:e20<e50&&c<e20?-1:0,
+            sd>0&&c>mean+2*sd?1:sd>0&&c<mean-2*sd?-1:0,
+            c>b[n-2][1]?1:c<b[n-2][2]?-1:0};
+    }
     // Bars in ascending order. Last bar must be closed. The five base
     // votes are RSI14, MACD, EMA20/50, Bollinger and price action.
     public static int[] votes(double[][] bars, int[] base) {
