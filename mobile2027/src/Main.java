@@ -16,6 +16,7 @@ public class Main extends Activity {
     static final int SILVER=0xffe1e5eb, MUTED=0xffadb5c1, BLACK=0xff090b0f;
     final Handler ui=new Handler(Looper.getMainLooper());
     final ExecutorService io=Executors.newSingleThreadExecutor();
+    Opening opening;
     LinearLayout root,body;
     ScrollView scroll;
     WebView web;
@@ -63,12 +64,15 @@ public class Main extends Activity {
 
         root=stack();root.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);root.setBackgroundColor(BLACK);
         root.setOnApplyWindowInsetsListener((v,in)->{v.setPadding(in.getSystemWindowInsetLeft(),in.getSystemWindowInsetTop(),in.getSystemWindowInsetRight(),in.getSystemWindowInsetBottom());return in;});
-        setContentView(root);body=stack();root.addView(body,-1,-1);body.setGravity(Gravity.CENTER);
-        ImageView logo=copyLogo(184);logo.setAlpha(0f);logo.setScaleX(.72f);logo.setScaleY(.72f);
-        logo.animate().alpha(1).scaleX(1).scaleY(1).setDuration(1050).start();
-        text("BT5 النسخ",26,SILVER).setGravity(Gravity.CENTER);
-        text("A U T O    C O P Y",13,MUTED).setGravity(Gravity.CENTER);
-        ui.postDelayed(()->{Radar r=Radar.instance;if(r!=null){id=r.id;}show(id.isEmpty()?0:1);},1450);
+        setContentView(root);
+        opening=new Opening(this,()->{
+            opening=null;
+            Radar r=Radar.instance;
+            if(r!=null)id=r.id;
+            show(id.isEmpty()?0:1);
+        });
+        root.addView(opening,-1,-1);
+        opening.post(opening::start);
         ui.post(refresh);
     }
     final Runnable refresh=new Runnable(){public void run(){
@@ -372,8 +376,9 @@ public class Main extends Activity {
         if(web!=null){if(web.getParent()!=null)((ViewGroup)web.getParent()).removeView(web);web.stopLoading();web.clearCache(true);web.destroy();web=null;}
         WebStorage.getInstance().deleteAllData();CookieManager.getInstance().removeAllCookies(null);
     }
-    protected void onPause(){super.onPause();if(web!=null)CookieManager.getInstance().flush();}
+    protected void onPause(){if(opening!=null)opening.finish();super.onPause();if(web!=null)CookieManager.getInstance().flush();}
     public void onBackPressed(){
+        if(opening!=null){opening.finish();return;}
         if(busy)return;
         if(page==2&&web!=null&&web.canGoBack())web.goBack();else if(page==6)logout(Api.admin);else if(page==5)show(0);
         else if(page>=2)show(1);else moveTaskToBack(true);

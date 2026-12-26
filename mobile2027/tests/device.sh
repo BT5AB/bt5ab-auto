@@ -29,8 +29,23 @@ adb shell wm size 1080x2300
 adb shell wm density 370
 sleep 8
 adb install mobile2027/build/apk/BT5AB-Auto-2027.apk
+adb shell settings put global animator_duration_scale 1
 adb shell am start -W -n com.bt5ab.auto2027/.Main
-sleep 5
+sleep 1.6
+adb exec-out screencap > "$RUNNER_TEMP/intro.raw"
+python3 - "$RUNNER_TEMP/intro.raw" <<'INTRO'
+import struct,sys
+raw=open(sys.argv[1],"rb").read()
+w,h,fmt=struct.unpack_from("<III",raw)
+rgba=raw[-w*h*4:]
+def mint(y0,y1):
+    area=rgba[int(w*h*y0)*4:int(w*h*y1)*4]
+    return sum(r<100 and g>160 and b>120 for r,g,b in zip(area[::4],area[1::4],area[2::4]))
+assert mint(.29,.5)>w*h*.005, "opening emblem missing"
+assert mint(.62,.84)>100, "opening chart missing"
+print("Verified opening emblem and illuminated chart on Android 15")
+INTRO
+sleep 4
 adb shell pidof com.bt5ab.auto2027 || { adb logcat -d -b crash;exit 1; }
 for attempt in 1 2 3 4; do
     adb shell dumpsys window | grep -E 'mCurrentFocus|mFocusedApp' || true
