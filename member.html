@@ -8,12 +8,15 @@ button,input,select{font:inherit;color:inherit;padding:11px;border-radius:14px;b
 button{background:linear-gradient(110deg,#81f3e1,#a8b3ff,#e2faff,#81f3e1);background-size:250%;color:#09132a;font-weight:bold;margin-bottom:0}
 @media(prefers-reduced-motion:no-preference){button:enabled{animation:shine 5s ease infinite alternate}@keyframes shine{to{background-position:100%}}}
 button:disabled{opacity:.45}small{color:#bdcce3}output{overflow-wrap:anywhere}[hidden]{display:none}
+#login:not([hidden]){display:block;background:linear-gradient(110deg,#81f3e1,#a8b3ff);color:#09132a;font-weight:bold;text-align:center;text-decoration:none;padding:17px;border-radius:18px;touch-action:manipulation}
+#login:active{opacity:.7}
 </style>
 <b>استراتيجيات BT5AB</b><h1>النسخ التجريبي</h1>
+<a hidden id="login" href="/member/login">تسجيل الدخول عبر Deriv</a>
 <output id="info">جارٍ فحص الربط…</output>
 <section>حساب Options تجريبي بالدولار فقط. كل صفقة دولار واحد لمدة خمس دقائق. العائد عند الفوز بين ٨٥٪ و٩٢٪ ولا يحدد احتمال الفوز.
 <p>الجلسة حتى ٥ عقود أو ٣٠ دقيقة، وقد تخسر ٥ دولارات تجريبية. أبقِ الصفحة مفتوحة. قد يتوقف النسخ في الخلفية. الإيقاف لا يلغي عقداً أُرسل بالفعل.</p></section>
-<a hidden id="login" href="/member/login">تسجيل الدخول عبر Deriv</a>
+
 <button hidden id="start">بدء النسخ التلقائي التجريبي</button>
 <button hidden id="stop">إيقاف النسخ</button>
 <button hidden id="logout">فصل الحساب</button>
