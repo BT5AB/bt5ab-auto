@@ -34,7 +34,9 @@ jobs:
           curl -fsSL --retry 3 https://dl.google.com/android/repository/platform-35_r02.zip -o platform-35_r02.zip
           echo "0988cacad01b38a18a47bac14a0695f246bc76c1b06c0eeb8eb0dc825ab0c8e0  platform-35_r02.zip" | sha256sum -c -
           unzip -q platform-35_r02.zip
-          curl -fsSL https://repo.maven.apache.org/maven2/org/eclipse/jdt/ecj/3.40.0/ecj-3.40.0.jar -o ecj.jar
+          ecj=org/eclipse/jdt/ecj/3.40.0/ecj-3.40.0.jar
+          curl -fsSL "https://repo.maven.apache.org/maven2/$ecj" -o ecj.jar ||
+            curl -fsSL --retry 3 "https://maven-central.storage-download.googleapis.com/maven2/$ecj" -o ecj.jar
           echo "05cc22a24e7982970f63a405fc6c820bc80b806f27f3c5a6236fc475f8f7152b  ecj.jar" | sha256sum -c -
           cd "$GITHUB_WORKSPACE/mobile2027"
           bash test.sh
