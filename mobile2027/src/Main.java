@@ -14,7 +14,7 @@ import java.util.*;
 import java.time.Instant;
 
 public class Main extends Activity {
-    static final int SILVER=0xffe1e5eb, MUTED=0xffadb5c1, BLACK=0xff090b0f;
+    static final int SILVER=0xffe1e5eb, MUTED=0xffadb5c1, BLACK=0xff080d20,MINT=0xff61f5e3,ROSE=0xffff849e;
     final Handler ui=new Handler(Looper.getMainLooper());
     final ExecutorService io=Executors.newSingleThreadExecutor();
     Opening opening;
@@ -32,9 +32,7 @@ public class Main extends Activity {
     int dp(int n){return (int)(getResources().getDisplayMetrics().density*n);}
     void pad(View v,int n){int d=dp(n);v.setPadding(d,d,d,d);}
     GradientDrawable panel(boolean light){
-        GradientDrawable g=new GradientDrawable(GradientDrawable.Orientation.TL_BR,light?
-            new int[]{0xfffafbff,0xffaeb6c3}:new int[]{0xff22262e,0xff101217});
-        g.setCornerRadius(dp(16));g.setStroke(dp(1),light?SILVER:0xff343943);return g;
+        return new Finish(this,light,dp(18));
     }
     LinearLayout stack(){LinearLayout l=new LinearLayout(this);l.setOrientation(LinearLayout.VERTICAL);return l;}
     TextView text(String s,int size,int color){
@@ -78,6 +76,9 @@ public class Main extends Activity {
     }
     final Runnable refresh=new Runnable(){public void run(){
         Radar session=Radar.instance;
+        if(page==8&&session!=null&&lastUpdate!=session.updated){
+            int pos=scroll.getScrollY();show(8);scroll.post(()->scroll.scrollTo(0,pos));
+        }
         if(signal!=null){
             String note=session==null?"":session.activeSignal();
             signal.setText(note.isEmpty()?"لا توجد إشارة حديثة":note+" • راجع السعر والعائد يدوياً");
@@ -96,21 +97,33 @@ public class Main extends Activity {
     void show(int n){
         page=n;live=null;signal=null;root.removeAllViews();scroll=new ScrollView(this);body=stack();pad(body,17);
         scroll.addView(body);root.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
-        copyLogo(n==0?108:60);
-        TextView header=text("BT5 النسخ",15,SILVER);header.setGravity(Gravity.CENTER);
+        ImageView emblem=copyLogo(n==0?108:60);emblem.setBackground(panel(true));pad(emblem,3);
+        TextView header=text("BT5 النسخ",15,SILVER);header.setGravity(Gravity.CENTER);header.setTextColor(MINT);header.setLetterSpacing(.08f);
         message=text("",14,MUTED);message.setGravity(Gravity.CENTER);
         if(n==0||n==5)login(n==5);
+        if(Radar.instance!=null&&(n>=1&&n<=4||n>=7)){
+            Button stop=button("■   إيقاف الطوارئ",false,()->{
+                Radar r=Radar.instance;if(r!=null)r.halt("توقفت المراقبة");
+                ui.postDelayed(()->show(1),350);
+            });
+            stop.setTextColor(ROSE);
+        }
         if(n==1)dashboard();
         if(n==2)broker();
         if(n==3)history();
         if(n==4)account();
         if(n==7)markets();
-        if(n>=1&&n<=4){
+        if(n==8)signals();
+        if(n==9)settings();
+        if(n==10)analytics();
+        if(n==11)more();
+        if(n>=1&&n<=4||n>=7){
             LinearLayout nav=new LinearLayout(this);pad(nav,6);root.addView(nav);
-            String[] labels={"الرادار","المنصة","السجل","حسابي"};
-            for(int i=1;i<=4;i++){
-                int dest=i;TextView t=new TextView(this);t.setGravity(Gravity.CENTER);t.setText(labels[i-1]);t.setTextSize(15);
-                t.setTextColor(i==n?BLACK:SILVER);if(i==n)t.setBackground(panel(true));
+            String[] labels={"الرئيسية","السوق","الإشارات","السجل","المزيد"};
+            int[] pages={1,7,8,3,11};
+            for(int i=1;i<=5;i++){
+                int dest=pages[i-1];TextView t=new TextView(this);t.setGravity(Gravity.CENTER);t.setText(labels[i-1]);t.setTextSize(13);
+                t.setTextColor(dest==n?BLACK:SILVER);t.setBackground(panel(dest==n));
                 t.setOnClickListener(v->{if(!busy&&page!=dest)show(dest);});nav.addView(t,new LinearLayout.LayoutParams(0,dp(50),1));
             }
         }
@@ -187,7 +200,7 @@ public class Main extends Activity {
         }
     }
     void logout(Api api){
-        if(api==Api.member){stopService(new Intent(this,Radar.class));id="";Radar.status="الرادار متوقف";}
+        if(api==Api.member){Radar r=Radar.instance;if(r!=null)r.halt("توقف الرادار");stopService(new Intent(this,Radar.class));id="";Radar.status="الرادار متوقف";}
         task(()->{try{api.call(api==Api.admin?"members/admin-logout":"members/logout",new JSONObject());}catch(Exception ignored){}finally{api.clear();}return null;},o->show(0));
     }
     SharedPreferences prefs(){return Radar.prefs(this,id,platform);}
@@ -226,14 +239,156 @@ public class Main extends Activity {
         }
         long cents(long base){return Engine.amountCents(input.getText().toString(),percent,base);}
     }
+    void option(String title,String key,int fallback,int[] values,String[] labels){
+        text(title,15,MUTED);
+        LinearLayout row=new LinearLayout(this);body.addView(row);
+        for(int j=0;j<values.length;j++){
+            int value=values[j];
+            Button b=chip(row,labels[j],()->{
+                int pos=scroll.getScrollY();
+                prefs().edit().putInt(key,value).apply();show(9);scroll.post(()->scroll.scrollTo(0,pos));
+            });
+            if(prefs().getInt(key,fallback)==value){b.setBackground(panel(true));b.setTextColor(BLACK);}
+        }
+    }
+    void toggle(String label,String key,boolean initial){
+        Button b=button("",false,()->{});
+        Runnable draw=()->{
+            boolean on=prefs().getBoolean(key,initial);
+            b.setText((on?"●  ":"○  ")+label);b.setTextColor(on?MINT:MUTED);
+        };
+        b.setOnClickListener(v->{prefs().edit().putBoolean(key,!prefs().getBoolean(key,initial)).apply();draw.run();});
+        draw.run();
+    }
+    void settings(){
+        button("حفظ والعودة",true,()->show(1));
+        if(Radar.instance!=null){card("أوقف الرادار لتغيير الإعدادات");return;}
+        text("توقيت الإشارة",23,SILVER);
+        option("الشمعة ومدة المحاكاة بالدقائق","frame",1,new int[]{1,3,5,15},new String[]{"1m","3m","5m","15m"});
+        text("يحتاج التحليل ٦١ شمعة مكتملة. الفترات الطويلة تتطلب جمع بيانات متواصلة.",14,MUTED);
+        option("العائد أعلى من النسبة المحددة حصراً","min",85,new int[]{85,87,90,92},new String[]{"85%","87%","90%","92%"});
+        toggle("انتظار بداية شمعة الإطار المختار","align",true);
+        toggle("مع اتجاه السوق فقط","trend",false);
+        toggle("إشعارات إشارات التحليل","notify",false);
+        text("المضاعفات • محاكاة فقط",21,SILVER);
+        card("قد تستنزف المضاعفات الرصيد بسرعة. حد أقصى ثلاث زيادات ضمن وقف الخسارة. لا دخول دون إشارة وعائد صالحين.");
+        String[] modes={"إيقاف","نفس الأصل أولاً ثم الإشارات","الإشارات التالية فقط","محاولة واحدة على نفس الأصل"};
+        for(int i=0;i<modes.length;i++){
+            int mode=i;
+            button(modes[i],prefs().getInt("mode",0)==i,()->{
+                int pos=scroll.getScrollY();prefs().edit().putInt("mode",mode).apply();show(9);scroll.post(()->scroll.scrollTo(0,pos));
+            });
+        }
+        option("معامل الزيادة","factor",20,new int[]{10,15,20,25,30},new String[]{"1×","1.5×","2×","2.5×","3×"});
+        TextView title=text("",21,SILVER);
+        Runnable count=()->title.setText("الاستراتيجيات • "+Integer.bitCount(prefs().getInt("mask",1023))+" / 10");
+        count.run();
+        text("يلزم تفوّق اتجاه بصوتين عند تفعيل أكثر من استراتيجية.",14,MUTED);
+        for(int i=0;i<10;i++){
+            int bit=1<<i;
+            Button b=button("",false,()->{});
+            Runnable draw=()->{
+                boolean active=(prefs().getInt("mask",1023)&bit)!=0;
+                b.setText((active?"✓  ":"○  ")+Engine.systems[Integer.numberOfTrailingZeros(bit)]);
+                b.setTextColor(active?MINT:MUTED);
+            };
+            b.setOnClickListener(v->{
+                int mask=prefs().getInt("mask",1023)^bit;
+                if(mask==0){warn("اختر استراتيجية واحدة على الأقل");return;}
+                prefs().edit().putInt("mask",mask).apply();draw.run();count.run();
+            });draw.run();
+        }
+        button("تم",true,()->show(1));
+    }
+    void more(){
+        text("مساحة الفريق",23,SILVER);
+        button("التحليلات ومنحنى الأرباح",true,()->show(10));
+        button("الإعدادات والاستراتيجيات",false,()->show(9));
+        button("حسابي وجلسة Quotex",false,()->show(4));
+        button("فتح المنصة",false,()->show(2));
+    }
+    long lastUpdate;
+    void signals(){
+        Radar active=Radar.instance;lastUpdate=active==null?0:active.updated;
+        text("الإشارات • آخر فحص",23,SILVER);
+        button("تحديث العرض",true,()->show(8));
+        Radar r=Radar.instance;
+        if(r==null||r.snapshots.isEmpty()){card(Radar.status);return;}
+        card("سجل لآخر قراءة لكل رمز بتوقيت UTC. اضغط على الرمز لعرض التفاصيل.");
+        for(String k:new TreeSet<>(r.snapshots.keySet())){
+            String line=r.snapshots.get(k);
+            TextView row=card(line);
+            row.setTextColor(line.contains("CALL")?MINT:line.contains("PUT")?ROSE:SILVER);
+            row.setOnClickListener(v->new AlertDialog.Builder(this).setTitle(line)
+                .setMessage(r.reports.getOrDefault(k,"لا توجد قراءة مكتملة")).setPositiveButton("إغلاق",null).show());
+        }
+    }
+    void analytics(){
+        text("أداء المحاكاة",24,SILVER);
+        try{
+            JSONArray h=new JSONArray(prefs().getString("history","[]"));
+            List<Long> values=new ArrayList<>();values.add(0L);
+            int win=0,loss=0,tie=0;
+            for(int i=0;i<h.length();i++){
+                JSONObject t=h.getJSONObject(i);if(!t.has("pnl"))continue;
+                long pnl=t.getLong("pnl");
+                if(pnl>0)win++;else if(pnl<0)loss++;else tie++;
+                values.add(values.get(values.size()-1)+pnl);
+            }
+            int total=win+loss+tie;
+            card("اليوم UTC   $"+Radar.amount(Radar.daily(prefs()))+"    •    الإجمالي   $"+Radar.amount(prefs().getLong("net",0)));
+            text("آخر "+h.length()+" سجل • "+total+" نتيجة متحققة",16,MUTED);
+            if(total==0){card("يظهر منحنى الأرباح بعد أول تسوية مؤكدة");return;}
+            text(String.format(Locale.US,"%.1f%%",100.0*win/total)+"   نسبة الربح",28,MINT);
+            card("رابحة "+win+"    •    خاسرة "+loss+"    •    تعادل "+tie);
+            text("صافي السجلات المعروضة   $"+Radar.amount(values.get(total)),17,SILVER);
+            View graph=new View(this){
+                protected void onDraw(Canvas canvas){
+                    float lo=Collections.min(values),hi=Collections.max(values),s=(getHeight()-60)/Math.max(1,hi-lo);
+                    float zero=30+hi*s;
+                    Paint ink=new Paint(Paint.ANTI_ALIAS_FLAG);ink.setColor(MUTED);
+                    canvas.drawLine(20,zero,getWidth()-20,zero,ink);
+                    Path path=new Path();path.moveTo(20,zero);
+                    for(int i=1;i<=total;i++)path.lineTo(20+(getWidth()-40f)*i/total,zero-values.get(i)*s);
+                    ink.setColor(values.get(total)>=0?MINT:ROSE);ink.setStyle(Paint.Style.STROKE);ink.setStrokeWidth(dp(2));canvas.drawPath(path,ink);
+                    path.lineTo(getWidth()-20,zero);path.close();ink.setStyle(Paint.Style.FILL);ink.setAlpha(40);canvas.drawPath(path,ink);
+                }
+            };
+            graph.setBackground(panel(false));body.addView(graph,-1,dp(210));
+        }catch(Exception e){warn("تعذر قراءة السجل");}
+    }
+    ArrayList<String> plan(){
+        ArrayList<String> plan=new ArrayList<>();
+        String saved=venue;
+        if(prefs().getBoolean("auto",false)){plan.add("*");return plan;}
+        if(!saved.equals("all"))return new ArrayList<>(selected(catalog()));
+        for(String market:new String[]{"quotex","quotex_live"}){
+            venue=market;for(String code:selected(catalog()))plan.add(market+":"+code);
+        }
+        venue=saved;return plan;
+    }
+    void launch(ArrayList<String> codes,long[] v,boolean analysis){
+        if(codes.isEmpty()){warn("اختر زوجاً واحداً على الأقل");return;}
+        if(Build.VERSION.SDK_INT>=33&&checkSelfPermission("android.permission.POST_NOTIFICATIONS")!=0)
+            requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"},27);
+        startForegroundService(new Intent(this,Radar.class).putExtra("platform",platform).putExtra("id",id)
+            .putExtra("analysis",analysis).putExtra("venue",venue).putStringArrayListExtra("codes",codes)
+            .putExtra("stake",v[0]).putExtra("loss",v[1]).putExtra("profit",v[2]));
+        ui.postDelayed(()->{if(page==1)show(1);},450);
+    }
     void dashboard(){
         SharedPreferences p=prefs();venue=p.getString("venue","quotex");
-        ArrayList<String> codes=new ArrayList<>(selected(catalog()));
-        text("محاكاة Quotex • "+(venue.equals("quotex")?"OTC":"عادي"),22,SILVER);
+        ArrayList<String> codes=plan();
+        text("مركز التداول   /   Quotex",23,SILVER);
+        text("محاكاة محلية   •   الوسيط غير مربوط",15,ROSE);
         live=card(Radar.status);
-        button("اختيار الأزواج • "+codes.size()+" محدد",true,()->show(7));
-        card("محاكاة محلية فقط • عائد أعلى من ٨٥٪ حصراً. يبقى الزوج محدداً ويُعاد فحصه بالتناوب.");
+        text("صافي اليوم UTC   $"+Radar.amount(Radar.daily(p)),19,MINT);
         if(Radar.instance==null){
+            String scope=venue.equals("all")?"الكل":venue.equals("quotex")?"OTC":"عادي";
+            button(scope+"  •  "+(p.getBoolean("auto",false)?"مسح تلقائي":"المحدد "+codes.size())+"  /  اختيار السوق",true,()->show(7));
+            button(Integer.bitCount(p.getInt("mask",1023))+" استراتيجيات   •   "+p.getInt("frame",1)+"m   •   فوق "+p.getInt("min",85)+"%",false,()->show(9));
+            button("بدء التحليل فقط",false,()->launch(codes,new long[]{1,1,1},true));
+            text("إدارة المخاطر اليومية",21,SILVER);
             TextView preview=new TextView(this);preview.setTextColor(SILVER);pad(preview,12);
             Amount[] a=new Amount[3];EditText[] base=new EditText[1];
             Runnable recalc=()->{
@@ -247,23 +402,19 @@ public class Main extends Activity {
                 }catch(Exception e){preview.setTag(null);preview.setText("أكمل القيم • الصفقة ضمن وقف الخسارة والوقف ضمن الرصيد. النسب تتطلب رصيداً ومبلغاً يعادل سنتاً على الأقل.");}
             };
             base[0]=number("رصيد بداية المحاكاة بالدولار • مطلوب للنسب فقط","base",recalc);
-            text("اضغط $ أو % لتبديل الوحدة لكل قيمة. الحدود لكل جلسة.",14,MUTED);
+            text("اضغط $ أو % لتبديل الوحدة لكل قيمة. الحدود يومية بتوقيت UTC.",14,MUTED);
             a[0]=new Amount("مبلغ الصفقة","bet",recalc);
-            a[1]=new Amount("وقف الخسارة","loss",recalc);
-            a[2]=new Amount("جني الأرباح","profit",recalc);
+            a[1]=new Amount("🔻 وقف الخسارة اليومي","loss",recalc);
+            a[2]=new Amount("💎 هدف الأرباح اليومي","profit",recalc);
             body.addView(preview);recalc.run();
             button("بدء النسخ التجريبي",true,()->{
                 if(codes.isEmpty()){warn("اختر زوجاً واحداً على الأقل");return;}
                 long[] v=(long[])preview.getTag();if(v==null){warn(preview.getText().toString());return;}
                 try{
-                    if(Build.VERSION.SDK_INT>=33&&checkSelfPermission("android.permission.POST_NOTIFICATIONS")!=0)
-                        requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"},27);
-                    startForegroundService(new Intent(this,Radar.class).putExtra("platform",platform).putExtra("id",id)
-                        .putExtra("venue",venue).putStringArrayListExtra("codes",codes).putExtra("stake",v[0]).putExtra("loss",v[1]).putExtra("profit",v[2]));
-                    ui.postDelayed(()->{if(page==1)show(1);},450);
+                    launch(codes,v,false);
                 }catch(Exception e){warn("تعذر تشغيل المحاكاة");}
             });
-        }else button("إيقاف الرادار",true,()->{Radar active=Radar.instance;if(active!=null)active.halt("توقف الرادار");ui.postDelayed(()->{if(page==1)show(1);},300);});
+        }else button("متابعة الإشارات",true,()->show(8));
         text("المتابعة بالخلفية أثناء ظهور إشعار الخدمة",14,MUTED);
         wasRunning=Radar.instance!=null;
         caption=text("",13,MUTED);chart=new Candles(this);body.addView(chart,-1,dp(170));
@@ -297,6 +448,7 @@ public class Main extends Activity {
         root.removeView(scroll);root.addView(scroll,-1,Math.min(dp(280),getResources().getDisplayMetrics().heightPixels/3));root.addView(web,new LinearLayout.LayoutParams(-1,0,1));
     }
     void history(){
+        button("التحليلات ومنحنى الأرباح",true,()->show(10));
         text("سجل المحاكاة • "+platform,24,SILVER);
         SharedPreferences p=prefs();
         try{
@@ -333,12 +485,29 @@ public class Main extends Activity {
     }
     void markets(){
         button("حفظ والعودة للرادار",true,()->show(1));
-        if(Radar.instance!=null){card("أوقف الرادار قبل تغيير الأزواج");return;}
+        if(Radar.instance!=null){
+            card("أوقف الرادار قبل تغيير الأزواج");signals();return;
+        }
+        venue=prefs().getString("venue","quotex");
+        text("نطاق الفحص",22,SILVER);
+        LinearLayout tabs=new LinearLayout(this);body.addView(tabs);
+        for(String market:new String[]{"all","quotex_live","quotex"}){
+            Button tab=chip(tabs,market.equals("all")?"الكل":market.equals("quotex")?"OTC":"عادي",()->{
+                prefs().edit().putString("venue",market).apply();show(7);
+            });
+            if(venue.equals(market)){tab.setBackground(panel(true));tab.setTextColor(BLACK);}
+        }
+        boolean auto=prefs().getBoolean("auto",false);
+        button(auto?"● فحص تلقائي • اضغط للتحديد اليدوي":"● يدوي • اضغط لفحص كل الرموز",false,()->{
+            prefs().edit().putBoolean("auto",!auto).apply();show(7);
+        });
+        if(auto){card("يفحص الرادار قائمة المصدر بالتناوب ويتخطى المغلق والعائد غير المؤهل.");return;}
+        if(venue.equals("all")){
+            card("سيُفحص المحدد من السوقين • "+plan().size()+" رمزاً. لتعديل الاختيار افتح كل سوق ثم عُد إلى الكل.");
+            return;
+        }
         boolean otc=venue.equals("quotex");
         text(otc?"Quotex • OTC":"Quotex • السوق العادي",21,SILVER);
-        button(otc?"التبديل إلى السوق العادي":"التبديل إلى OTC",false,()->{
-            venue=otc?"quotex_live":"quotex";prefs().edit().putString("venue",venue).apply();show(7);
-        });
         text("يُفحص السوق الحالي فقط. القائمة مرجعية ولا تثبت فتح الأزواج.",14,MUTED);
         button("تحديث قائمة السوق",false,()->task(()->Api.member.call("members/mobile-markets",new JSONObject().put("venue",venue)),o->{
             JSONObject d=(JSONObject)o;
@@ -375,6 +544,7 @@ public class Main extends Activity {
     }
     void account(){
         text("العضو • "+id,23,SILVER);
+        text("DEMO   ○   غير مربوط       REAL   ○   غير مربوط",15,ROSE);
         card("الحساب التجريبي والحقيقي غير مربوطين بالمحرك. لعرض الرصيد سجّل الدخول داخل المنصة. المحاكاة المحلية لا ترسل أوامر مالية.");
         button("فتح Quotex لعرض الحساب",true,()->show(2));
         button("اختيار الأزواج",false,()->show(7));

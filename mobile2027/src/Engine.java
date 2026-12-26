@@ -183,4 +183,58 @@ public final class Engine {
         if(!(payout>=85&&payout<=100)||Math.abs(side)!=1||!(open>0&&close>0)||!Double.isFinite(open+close))throw new IllegalArgumentException();
         return open==close?0:(close-open)*side>0?Math.round(stake*payout/100):-stake;
     }
+    static final String[] systems={"تأكيد المحرك • ٢٤ قراءة","SuperTrend • زخم","سحب السيولة والابتلاع","CCI • عودة الاتجاه","RSI + EMA","تقاطع MACD","انعكاس بولينجر","انعكاس Stochastic","ارتداد الدعم والمقاومة","اختراق كاذب"};
+    static int[] strategies(double[][] b,int[] v){
+        int n=b.length-1;
+        double[][] prev=java.util.Arrays.copyOf(b,n);
+        int[] p=analyze(prev,baseVotes(prev));
+        double atr=0,upper=0,lower=0;
+        int dir=0;
+        for(int i=1;i<=n;i++){
+            double h=b[i][1],l=b[i][2],c=b[i-1][3];
+            atr=(atr*9+Math.max(h-l,Math.max(h-c,c-l)))/10;
+            double u=(h+l)/2+3*atr,d=(h+l)/2-3*atr;
+            if(i==1||c>upper||u<upper)upper=u;
+            if(i==1||c<lower||d>lower)lower=d;
+            if(b[i][3]>upper)dir=1;else if(b[i][3]<lower)dir=-1;
+        }
+        double gain=0,drop=0;
+        for(int i=n-13;i<=n;i++){
+            double diff=b[i][3]-b[i-1][3];gain+=Math.max(0,diff);drop+=Math.max(0,-diff);
+        }
+        int rsi=gain>drop*7/3?-1:drop>gain*7/3?1:0;
+        int slope=sign(mean(b,n,20)-mean(b,n,50));
+        return new int[]{confirmed(v),dir==v[23]?dir:0,v[7]==v[18]?v[7]:0,
+            v[13]==0&&-p[13]==slope?slope:0,rsi==slope?rsi:0,
+            v[1]*p[1]<=0?v[1]:0,v[3]==0?-p[3]:0,v[11]==0?-p[11]:0,v[5],v[7]};
+    }
+    static int decision(int[] signals,int mask,int trend,boolean filter){
+        int sum=0,active=0;
+        for(int i=0;i<signals.length;i++)if((mask&(1<<i))!=0){sum+=signals[i];active++;}
+        if(active==0||Math.abs(sum)<Math.min(2,active))return 0;
+        int side=sign(sum);
+        return filter&&side!=trend?0:side;
+    }
+    static double[][] aggregate(double[][] source,int frame){
+        if(frame!=1&&frame!=3&&frame!=5&&frame!=15)throw new IllegalArgumentException();
+        if(source.length%frame!=0)throw new IllegalArgumentException();
+        double[][] out=new double[source.length/frame][];
+        for(int i=0;i<out.length;i++){
+            double[] r=source[i*frame].clone();
+            for(int j=1;j<frame;j++){
+                double[] next=source[i*frame+j];r[1]=Math.max(r[1],next[1]);r[2]=Math.min(r[2],next[2]);r[3]=next[3];
+            }
+            out[i]=r;
+        }
+        return out;
+    }
+    static long size(long base,int step,int factor){
+        if(step<0||step>3||factor<10||factor>30||base<1||base>100000000)throw new IllegalArgumentException();
+        while(step-->0)base=base*factor/10;
+        return base;
+    }
+    static int nextStep(int mode,int step,long pnl){
+        if(mode==0||pnl>=0||mode==3&&step==1)return 0;
+        return step+1;
+    }
 }

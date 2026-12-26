@@ -21,13 +21,22 @@ public class Radar extends Service {
     private SharedPreferences store;
     private List<String> codes;
     private String venue;
-    private long startNet;
+    private int frame,mask,mode,factor,step,min;
+    private boolean analyzeOnly,align,trend;
+    volatile long updated,session,nextStake;
+    private String retry="";
+    final Map<String,String> reports=new ConcurrentHashMap<>();
+    final Map<String,String> snapshots=new ConcurrentHashMap<>();
+    private final Map<String,TreeMap<Long,double[]>> series=new HashMap<>();
+    static String day(){return LocalDate.now(ZoneOffset.UTC).toString();}
+    static long daily(SharedPreferences p){return day().equals(p.getString("day",""))?p.getLong("daily",0):0;}
     volatile String details="";
     volatile double[][] latest;
     volatile String caption="";
     private long stake,loss,profit;
     private int cursor,failures;
     private final Map<String,String> rows=new LinkedHashMap<>();
+    private final Map<String,Long> validUntil=new HashMap<>();
     static SharedPreferences prefs(Context c,String id,String platform){return c.getSharedPreferences("simulation-"+id,MODE_PRIVATE);}
     static String amount(long cents){return String.format(Locale.US,"%.2f",cents/100.0);}
     public IBinder onBind(Intent i){return null;}
@@ -47,16 +56,31 @@ public class Radar extends Service {
         platform=i.getStringExtra("platform");
         if(!Engine.QX.equals(platform)){stopSelf();return START_NOT_STICKY;}
         venue=i.getStringExtra("venue");codes=i.getStringArrayListExtra("codes");
-        if(!Engine.supported(venue)||codes==null||codes.isEmpty()||!Engine.allowed(0,stake,loss,profit)){
+        if(!Engine.supported(venue)&&!"all".equals(venue)||codes==null||codes.isEmpty()||!Engine.allowed(0,stake,loss,profit)){
             halt("راجع الأزواج وحدود المحاكاة");return START_NOT_STICKY;
         }
-        store=prefs(this,id,platform);startNet=store.getLong("net",0);
+        store=prefs(this,id,platform);session=store.getLong("session",0)+1;
+        store.edit().putLong("session",session).apply();
+        frame=store.getInt("frame",1);mask=store.getInt("mask",1023);min=store.getInt("min",85);
+        mode=store.getInt("mode",0);factor=store.getInt("factor",20);
+        align=store.getBoolean("align",true);trend=store.getBoolean("trend",false);
+        analyzeOnly=i.getBooleanExtra("analysis",false);nextStake=stake;
+        if(mask==0){halt("اختر استراتيجية واحدة على الأقل");return START_NOT_STICKY;}
         instance=this; status="جارٍ التحقق من العضوية ومصادر الأسعار…";
         worker.execute(this::tick);
         return START_NOT_STICKY;
     }
     public void onTimeout(int startId,int type){halt("انتهت مدة العمل بالخلفية");}
-    void halt(String msg){stopped=true;status=msg;stopSelf();}
+    synchronized void halt(String msg){
+        stopped=true;signalUntil=0;
+        if(store!=null&&store.contains("pending")){
+            try{
+                JSONObject t=new JSONObject(store.getString("pending","{}"));
+                if(t.getLong("minute")>System.currentTimeMillis())store.edit().remove("pending").apply();
+            }catch(JSONException ignored){}
+        }
+        getSystemService(NotificationManager.class).cancel(28);status=msg;stopSelf();
+    }
     public void onDestroy(){stopped=true;worker.shutdownNow();if(instance==this)instance=null;super.onDestroy();}
     void tick(){
         int delay=60;
@@ -68,7 +92,7 @@ public class Radar extends Service {
             if(store.contains("pending"))reconcile();
             if(stopped)return;
             if(store.contains("pending"))status="بانتظار شمعة تسوية المحاكاة";
-            else if(!allowed()){halt("توقفت المحاكاة عند حد المخاطر");return;}
+            else if(!analyzeOnly&&!allowed()){halt("توقفت المحاكاة عند حد المخاطر");return;}
             else scan();
             failures=0;
         }catch(Exception e){
@@ -77,9 +101,10 @@ public class Radar extends Service {
             latest=null;caption="";details="";signalUntil=0;
             status="المحاكاة معلّقة • تعذر تحديث العضوية أو بيانات السوق. إعادة المحاولة بعد "+delay+" ث";
         }
-        if(!stopped&&!worker.isShutdown())worker.schedule(this::tick,delay,TimeUnit.SECONDS);
+        if(!stopped&&!worker.isShutdown())worker.schedule(this::tick,failures==0?
+            60500-System.currentTimeMillis()%60000:delay*1000L,TimeUnit.MILLISECONDS);
     }
-    boolean allowed(){return Engine.allowed(store.getLong("net",0)-startNet,stake,loss,profit);}
+    boolean allowed(){return step<=3&&nextStake<=100000000&&Engine.allowed(daily(store),nextStake,loss,profit);}
     JSONObject request(String market,List<String> batch,Long minute)throws Exception{
         JSONObject query=new JSONObject().put("venue",market).put("codes",new JSONArray(batch));
         if(minute!=null)query.put("minute",minute);
@@ -89,19 +114,47 @@ public class Radar extends Service {
         return reply;
     }
     void scan()throws Exception{
-        List<String> batch=Engine.batch(codes,cursor);
-        JSONObject reply=request(venue,batch,null);
+        String market=venue;
+        if(store.getBoolean("auto",false)){
+            market=venue.equals("all")?(cursor%2==0?"quotex":"quotex_live"):venue;
+            JSONObject list=(JSONObject)Api.member.call("members/mobile-markets",new JSONObject().put("venue",market));
+            if(stopped)return;
+            if(!list.optBoolean("enabled")){halt("بانتظار تفعيل بيانات السوق من الإدارة");return;}
+            if(!market.equals(list.getString("venue")))throw new JSONException("venue");
+            JSONArray arr=list.getJSONArray("codes");codes=new ArrayList<>();
+            for(int i=0;i<arr.length();i++)codes.add(arr.getString(i));
+            if(codes.isEmpty()){cursor++;status="لا توجد رموز متاحة";return;}
+        }
+        int turn=venue.equals("all")?cursor/2:cursor;
+        if(market.equals("all")){
+            market=cursor%2==0?"quotex":"quotex_live";
+            List<String> group=new ArrayList<>();
+            for(String entry:codes)if(entry.startsWith(market+":"))group.add(entry.split(":",2)[1]);
+            if(group.isEmpty()){cursor++;return;}
+            scanGroup(group,market,turn);return;
+        }
+        scanGroup(codes,market,turn);
+    }
+    void scanGroup(List<String> pool,String market,int turn)throws Exception{
+        List<String> batch=Engine.batch(pool,turn*3%pool.size());
+        cursor++;
+        if(!retry.isEmpty()&&retry.startsWith(market+":")&&
+            (codes.contains(retry)||codes.contains(retry.split(":",2)[1])))batch=Collections.singletonList(retry.split(":",2)[1]);
+        JSONObject reply=request(market,batch,null);
         if(stopped)return;
         JSONArray results=reply.getJSONArray("results");
-        cursor=(cursor+batch.size())%codes.size();
+        updated=System.currentTimeMillis();
         for(int j=0;j<results.length()&&!stopped;j++){
             JSONObject item=results.getJSONObject(j);
             String code=item.getString("code");
             if(!batch.contains(code))continue;
+            String key=market+":"+code;
             String name=code.replace("_otc"," OTC");
             String label=name+" • "+Instant.now().toString().substring(11,16)+" UTC • ";
             double pct=item.optDouble("pct");
-            rows.put(code,label+(pct<=85?"معلّق • "+pct+"%":"بانتظار عائد وشموع حديثة"));
+            String note=label+(pct<=min?"معلّق • "+pct+"%":"بانتظار عائد وشموع حديثة");
+            validUntil.remove(key);rows.put(key,note);snapshots.put(key,note);reports.remove(key);
+            if(!(pct>min&&pct<=100))continue;
             if(!item.optBoolean("eligible"))continue;
             JSONArray bars=item.getJSONArray("bars");
             if(bars.length()<60)continue;
@@ -113,39 +166,92 @@ public class Radar extends Service {
                 time=t;
                 prices[k]=new double[]{b.getDouble("open"),b.getDouble("high"),b.getDouble("low"),b.getDouble("close")};
             }
-            int[] readings=Engine.analyze(prices,Engine.baseVotes(prices));
-            int side=Engine.confirmed(readings);
             long now=System.currentTimeMillis();
             if(!Engine.eligible(pct,now-item.getLong("observedAt"),now-time-60000))continue;
-            caption=name+" • "+Instant.ofEpochMilli(time);latest=prices;details=Engine.report(readings);
-            rows.put(code,label+pct+"% • "+(side==0?"انتظار":side>0?"صعود":"هبوط"));
-            if(side!=0&&!stopped&&!store.contains("pending")&&allowed()){
-                JSONObject trade=new JSONObject().put("symbol",name).put("venue",venue).put("code",code)
-                    .put("side",side).put("stake",stake).put("pct",pct).put("minute",time+120000);
-                if(stopped)return;
-                if(!store.edit().putString("pending",trade.toString()).commit()){halt("تعذّر حفظ المحاكاة");return;}
-                signal=rows.get(code);signalUntil=time+120000;
+            validUntil.put(key,item.getLong("observedAt")+60000);
+            long span=frame*60000L,end=(time+60000)/span*span;
+            TreeMap<Long,double[]> buffer=series.computeIfAbsent(key,x->new TreeMap<>());
+            for(int k=0;k<prices.length;k++)buffer.put(time-(prices.length-1-k)*60000L,prices[k]);
+            while(buffer.size()>121*frame)buffer.pollFirstEntry();
+            List<double[]> block=new ArrayList<>();
+            for(long t=end-60000;block.size()<120*frame&&buffer.containsKey(t);t-=60000)block.add(buffer.get(t));
+            int size=block.size()/frame;
+            if(size<61){
+                String wait=label+pct+"% • جمع الشموع "+size+" / 61";
+                rows.put(key,wait);snapshots.put(key,wait);continue;
+            }
+            block=block.subList(0,size*frame);Collections.reverse(block);
+            prices=Engine.aggregate(block.toArray(new double[0][]),frame);
+            int[] readings=Engine.analyze(prices,Engine.baseVotes(prices));
+            int[] votes=Engine.strategies(prices,readings);
+            int side=Engine.decision(votes,mask,readings[6],trend);
+            caption=name+" • "+frame+"m • "+Instant.ofEpochMilli(end);latest=prices;
+            StringBuilder report=new StringBuilder();
+            for(int k=0;k<votes.length;k++)if((mask&(1<<k))!=0)report.append(Engine.systems[k]).append(votes[k]>0?" ↑":votes[k]<0?" ↓":" —").append("\n");
+            details=report+Engine.report(readings);reports.put(key,details);
+            String line=label+pct+"% • "+(side==0?"لم تكتمل الشروط":side>0?"شراء CALL":"بيع PUT");
+            rows.put(key,line);snapshots.put(key,line);
+            if(side==0)continue;
+            signal=line;signalUntil=Math.min(now+60000,end+span);
+            if(store.getBoolean("notify",false))try{notifySignal(line);}catch(SecurityException ignored){}
+            long entry=align?end+span:time+120000;
+            if(align&&entry-now>60000)continue;
+            if(!analyzeOnly&&!stopped&&!store.contains("pending")&&allowed()&&
+                (retry.isEmpty()||retry.equals(key))){
+                JSONObject trade=new JSONObject().put("symbol",name).put("venue",market).put("code",code)
+                    .put("side",side).put("stake",nextStake).put("pct",pct).put("minute",entry)
+                    .put("frame",frame).put("session",session);
+                synchronized(this){
+                    if(stopped)return;
+                    if(!store.edit().putString("pending",trade.toString()).commit()){halt("تعذّر حفظ المحاكاة");return;}
+                }
             }
         }
-        if(!stopped)status="محاكاة • آخر فحص لكل زوج\n"+String.join("\n",rows.values());
+        int eligible=0;
+        for(long until:validUntil.values())if(until>System.currentTimeMillis())eligible++;
+        if(!stopped)status=(analyzeOnly?"تحليل فقط":"محاكاة")+" • جلسة "+session+" • "+frame+"m • "+Instant.ofEpochMilli(updated).toString().substring(11,16)+" UTC"+
+            "\nآخر نتائج الفحص • "+rows.size()+" • مؤهل بالعائد "+eligible+(analyzeOnly?"":" • التالي $"+amount(nextStake))+
+            (store.contains("pending")?"\nبانتظار تسوية المحاكاة":"");
+    }
+    void notifySignal(String line){
+        if(stopped)return;
+        NotificationManager nm=getSystemService(NotificationManager.class);
+        nm.createNotificationChannel(new NotificationChannel("signals","إشارات التحليل",NotificationManager.IMPORTANCE_DEFAULT));
+        nm.notify(28,new Notification.Builder(this,"signals").setSmallIcon(android.R.drawable.ic_menu_compass)
+            .setContentTitle("BT5 • إشارة تحليل فقط").setContentText(line).setTimeoutAfter(60000).build());
     }
     void reconcile()throws Exception{
         JSONObject t=new JSONObject(store.getString("pending","{}"));
         long minute=t.getLong("minute");
-        if(System.currentTimeMillis()<minute+60000)return;
+        long last=minute+(t.optInt("frame",1)-1)*60000L;
+        if(System.currentTimeMillis()<last+60000)return;
         String code=t.optString("code",t.getString("symbol").replace("/","").replace(" OTC","_otc"));
         JSONObject d=request(t.optString("venue","quotex"),Collections.singletonList(code),minute);
         if(stopped||!code.equals(d.getString("code")))return;
         JSONObject b=d.optJSONObject("bar");
         if(b!=null&&b.getLong("time")*1000==minute){
-            long pnl=Engine.settle(t.getLong("stake"),t.getDouble("pct"),t.getInt("side"),b.getDouble("open"),b.getDouble("close"));
-            t.put("pnl",pnl).put("entry",b.getDouble("open")).put("exit",b.getDouble("close"));
+            JSONObject exit=b;
+            if(last!=minute){
+                JSONObject close=request(t.getString("venue"),Collections.singletonList(code),last);
+                exit=close.optJSONObject("bar");
+                if(stopped||!code.equals(close.getString("code")))return;
+            }
+            if(exit!=null&&exit.getLong("time")*1000==last){
+            long pnl=Engine.settle(t.getLong("stake"),t.getDouble("pct"),t.getInt("side"),b.getDouble("open"),exit.getDouble("close"));
+            t.put("pnl",pnl).put("entry",b.getDouble("open")).put("exit",exit.getDouble("close"));
 
         }
-        if(!t.has("pnl")&&System.currentTimeMillis()<minute+660000)return;
+        }
+        if(!t.has("pnl")&&System.currentTimeMillis()<last+660000)return;
+        if(stopped)return;
+        if(t.optLong("session")==session){
+            step=Engine.nextStep(mode,step,t.optLong("pnl"));
+            nextStake=step>3?0:Engine.size(stake,step,factor);
+            retry=(mode==1||mode==3)&&step==1?t.getString("venue")+":"+code:"";
+        }
         JSONArray history=new JSONArray(store.getString("history","[]"));history.put(t);
         if(history.length()>200)history.remove(0);
-        if(!store.edit().remove("pending").putString("history",history.toString()).putLong("net",store.getLong("net",0)+t.optLong("pnl")).commit())
+        if(!store.edit().putString("day",day()).putLong("daily",daily(store)+t.optLong("pnl")).remove("pending").putString("history",history.toString()).putLong("net",store.getLong("net",0)+t.optLong("pnl")).commit())
             halt("تعذر حفظ التسوية");
     }
 }

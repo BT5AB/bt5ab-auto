@@ -74,6 +74,22 @@ public class EngineTest {
         check(votes[5]==-1&&votes[7]==-1&&Engine.consensus(votes)==-1,"resistance and false breakout");
         b[20][3]=Double.NaN;
         try{Engine.votes(b,new int[5]);throw new AssertionError();}catch(IllegalArgumentException e){check(true,"reject corrupted bar");}
+        check(Engine.decision(new int[]{1,-1,1},7,1,false)==0,"no weak majority");
+        check(Engine.decision(new int[]{1,-1,1},5,-1,false)==1,"mask excludes opposing signal");
+        check(Engine.decision(new int[]{1,-1,1},5,-1,true)==0,"trend veto");
+        check(Engine.decision(new int[]{1,-1,1},2,-1,true)==-1,"one enabled strategy");
+        check(Engine.decision(new int[]{1,1},0,1,false)==0,"empty strategy mask");
+        for(int i=0;i<60;i++) trend[i]=new double[]{1+i,2+i,1+i,2+i};
+        for(int frame:new int[]{1,3,5,15}){
+            double[][] bars=Engine.aggregate(trend,frame);
+            check(bars.length==60/frame&&bars[0][0]==1&&bars[0][1]==frame+1&&bars[0][2]==1&&bars[0][3]==frame+1,"OHLC "+frame+"m");
+        }
+        double[][] full=Arrays.copyOf(trend,61);full[60]=new double[]{61,62,61,62};
+        check(Engine.strategies(full,Engine.analyze(full,Engine.baseVotes(full))).length==10,"strategy computation");
+        check(Engine.size(100,3,20)==800,"bounded increases");
+        check(Engine.nextStep(3,1,-1)==0&&Engine.nextStep(1,1,-1)==2,"one retry or repeat");
+        check(Engine.nextStep(1,1,1)==0&&Engine.nextStep(0,0,-1)==0,"reset on win or disabled");
+        check(!Engine.allowed(-500,Engine.size(100,3,20),1000,500),"daily cap stops escalation");
         System.out.println(count+" checks passed");
         if(args.length>0){
             Scanner in=new Scanner(System.in).useLocale(Locale.US);
