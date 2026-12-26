@@ -1,10 +1,75 @@
 package com.bt5ab.auto2027;
 
 public final class Engine {
-    public static final String QX="Quotex", PO="Pocket Option";
+    public static final String QX="Quotex";
     public static boolean matches(String platform,String book,String venue){
-        return platform.equals(book) && ((QX.equals(platform)&&"quotex".equals(venue))||
-            (PO.equals(platform)&&"otc".equals(venue)));
+        return QX.equals(platform)&&QX.equals(book)&&"quotex".equals(venue);
+    }
+    static boolean supported(String venue){return "quotex".equals(venue)||"quotex_live".equals(venue);}
+    static final String[] names={"RSI 14","MACD","EMA 20/50","Bollinger","حركة السعر","الدعم والمقاومة","الاتجاه","الاختراق الكاذب",
+        "SMA 10/30","WMA 14","ROC 12","Stochastic %K","Williams %R","CCI 20","Donchian 20","DMI 14",
+        "قناة كيلتنر","نقطة الارتكاز","ابتلاع الشمعة","شمعة المطرقة والنجمة","كسر الشمعة الداخلية","إيشيموكو • التحويل والأساس","Aroon 14","زخم 5"};
+    static double mean(double[][] b,int n,int length){
+        double total=0;for(int i=n-length+1;i<=n;i++)total+=b[i][3];return total/length;
+    }
+    static double extreme(double[][] b,int n,int len,int col){
+        double x=b[n][col];
+        for(int i=n-len+1;i<n;i++)x=col==1?Math.max(x,b[i][col]):Math.min(x,b[i][col]);return x;
+    }
+    static int sign(double x){return (int)Math.signum(x);}
+    static double midpoint(double[][] b,int n,int len){return (extreme(b,n,len,1)+extreme(b,n,len,2))/2;}
+    static int[] analyze(double[][] b,int[] base){
+        if(b.length<60)throw new IllegalArgumentException();
+        int[] v=java.util.Arrays.copyOf(votes(b,base),names.length);
+        int n=b.length-1;
+        double[] a=b[n],p=b[n-1],q=b[n-2];
+        double c=a[3],o=a[0],w=0,typ=0,dev=0,plus=0,minus=0,tr=0,ema=b[0][3];
+        int hi=n,lo=n;
+        for(int i=1;i<=n;i++){
+            ema+=(b[i][3]-ema)*2/21;
+            if(i>n-20)typ+=(b[i][1]+b[i][2]+b[i][3])/60;
+            if(i<=n-14)continue;
+            w+=b[i][3]*(i-n+14)/105;
+            double u=b[i][1]-b[i-1][1],d=b[i-1][2]-b[i][2];
+            if(u>0&&u>d)plus+=u;
+            if(d>0&&d>u)minus+=d;
+            tr+=Math.max(b[i][1],b[i-1][3])-Math.min(b[i][2],b[i-1][3]);
+            if(b[i][1]>=b[hi][1])hi=i;
+            if(b[i][2]<=b[lo][2])lo=i;
+        }
+        for(int i=n-19;i<=n;i++)dev+=Math.abs((b[i][1]+b[i][2]+b[i][3])/3-typ)/20;
+        double range=b[hi][1]-b[lo][2],k=range>0?(c-b[lo][2])/range:0.5;
+        double cci=dev>Math.ulp(c)*10?((a[1]+a[2]+c)/3-typ)/(.015*dev):0;
+        v[8]=sign(mean(b,n,10)-mean(b,n,30));
+        v[9]=Math.abs(c-w)>Math.ulp(c)*10?sign(c-w):0;
+        v[10]=sign(c/b[n-12][3]-1);
+        v[11]=k>.8?1:k<.2?-1:0;
+        double wr=100*(k-1);
+        v[12]=wr<-80?1:wr>-20?-1:0;
+        v[13]=cci>100?1:cci< -100?-1:0;
+        v[14]=c>extreme(b,n-1,20,1)?1:c<extreme(b,n-1,20,2)?-1:0;
+        v[15]=tr>0?sign(plus/tr-minus/tr):0;
+        v[16]=tr>0&&Math.abs(c-ema)>2*tr/14?sign(c-ema):0;
+        v[17]=sign(c-(p[1]+p[2]+p[3])/3);
+        v[18]=p[3]<p[0]&&o<=p[3]&&c>=p[0]?1:p[3]>p[0]&&o>=p[3]&&c<=p[0]?-1:0;
+        double body=Math.abs(c-o),lower=Math.min(c,o)-a[2],upper=a[1]-Math.max(c,o);
+        v[19]=body==0?0:lower>=2*body&&upper<body?1:upper>=2*body&&lower<body?-1:0;
+        v[20]=p[1]<q[1]&&p[2]>q[2]?(c>q[1]?1:c<q[2]?-1:0):0;
+        v[21]=sign(midpoint(b,n,9)-midpoint(b,n,26));
+        v[22]=sign(hi-lo);
+        v[23]=sign(c-b[n-5][3]);
+        return v;
+    }
+    static int confirmed(int[] v){
+        if(v.length!=names.length)return 0;
+        int side=consensus(java.util.Arrays.copyOf(v,8)),balance=0;
+        for(int i=8;i<v.length;i++)balance+=v[i];
+        return side*balance>0?side:0;
+    }
+    static String report(int[] v){
+        StringBuilder s=new StringBuilder();
+        for(int i=0;i<names.length;i++)s.append(names[i]).append("    •    ").append(v[i]>0?"↑ صعود":v[i]<0?"↓ هبوط":"حياد").append("\n");
+        return s.toString();
     }
     public static String feedError(String code){
         switch(code){

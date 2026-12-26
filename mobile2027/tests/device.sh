@@ -44,7 +44,20 @@ for label in ['رقم العضو','دخول','طلب عضوية جديدة','ل�
     assert any(n.get('package')=='com.bt5ab.auto2027' and label in n.get('text','') for n in nodes),label
 print('Android 15 launch and Arabic member controls verified')
 PYTEST
-    then exit 0; fi
+    then
+        adb exec-out screencap > "$RUNNER_TEMP/screen.raw"
+        python3 - "$RUNNER_TEMP/screen.raw" <<'SCREEN'
+import struct, sys
+data=open(sys.argv[1],"rb").read()
+w,h,fmt=struct.unpack_from("<III",data)
+assert w>0 and h>0 and len(data)>=w*h*4
+pixels=data[-w*h*4:]
+region=pixels[w*h:3*w*h]
+assert sum(c>120 for c in region[::4])>500, "screenshot is blank"
+print("Non-blank Android screenshot verified",w,h)
+SCREEN
+        exit 0
+    fi
     adb shell input keyevent BACK
     adb shell wm dismiss-keyguard
     adb shell am start -W -n com.bt5ab.auto2027/.Main
