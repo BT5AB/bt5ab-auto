@@ -76,6 +76,10 @@ public class Main extends Activity {
     }
     final Runnable refresh=new Runnable(){public void run(){
         Radar session=Radar.instance;
+        if(page==12&&hasWindowFocus()){
+            displayChannel();
+            if(!reading&&SystemClock.elapsedRealtime()>=nextRead)readChannel();
+        }
         if(page==8&&session!=null&&lastUpdate!=session.updated){
             int pos=scroll.getScrollY();show(8);scroll.post(()->scroll.scrollTo(0,pos));
         }
@@ -95,6 +99,7 @@ public class Main extends Activity {
         ui.postDelayed(this,2000);
     }};
     void show(int n){
+        feedGeneration++;reading=false;posts=Collections.emptyList();feedState=feedRows=null;
         page=n;live=null;signal=null;root.removeAllViews();scroll=new ScrollView(this);body=stack();pad(body,17);
         scroll.addView(body);root.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
         ImageView emblem=copyLogo(n==0?108:60);emblem.setBackground(panel(true));pad(emblem,3);
@@ -117,6 +122,7 @@ public class Main extends Activity {
         if(n==9)settings();
         if(n==10)analytics();
         if(n==11)more();
+        if(n==12)channel();
         if(n>=1&&n<=4||n>=7){
             LinearLayout nav=new LinearLayout(this);pad(nav,6);root.addView(nav);
             String[] labels={"الرئيسية","السوق","الإشارات","السجل","المزيد"};
@@ -308,8 +314,69 @@ public class Main extends Activity {
         button("فتح المنصة",false,()->show(2));
     }
     long lastUpdate;
+    int feedGeneration;
+    boolean reading;
+    long nextRead;
+    TextView feedState,feedRows;
+    String feedNote="";
+    List<Five> posts=Collections.emptyList();
+    void channel(){
+        text("TeleBinary Q5M   •   خمس دقائق",21,MINT);
+        text("إشارات عامة للمراجعة فقط. نسبة توصية القناة لا تثبت عائد Quotex. لا نسخ أو تنفيذ من هذه الصفحة.",14,MUTED);
+        text("بتوقيت الجهاز • "+java.time.ZoneId.systemDefault().getId()+" • تحديث كل ٣٠ ثانية أثناء العرض",13,MUTED);
+        button("تحديث الإشارات",true,this::readChannel);
+        feedState=text("",14,MUTED);feedRows=card("");
+        button("عودة لإشارات الرادار",false,()->show(8));
+        readChannel();
+    }
+    void readChannel(){
+        if(reading||page!=12)return;
+        int generation=feedGeneration;
+        reading=true;feedState.setText("جارٍ التحقق من القناة…");
+        io.execute(()->{
+            List<Five> found=Collections.emptyList();
+            String note="تعذر الوصول إلى المعاينة العامة";
+            java.net.HttpURLConnection c=null;
+            try{
+                c=(java.net.HttpURLConnection)new java.net.URL(Five.URL).openConnection();
+                c.setUseCaches(false);c.setInstanceFollowRedirects(false);
+                c.setConnectTimeout(8000);c.setReadTimeout(10000);
+                int status=c.getResponseCode();
+                if(status==200){
+                    found=Five.read(Api.read(c.getInputStream()));
+                    note=found.isEmpty()?"لا توجد إشارات مطابقة للتنسيق":"آخر فحص • "+local(Instant.now());
+                }else note="تعذر قراءة القناة • "+status;
+            }catch(Exception ignored){}finally{if(c!=null)c.disconnect();}
+            final List<Five> result=found;final String status=note;
+            ui.post(()->{
+                if(page!=12||generation!=feedGeneration||isDestroyed())return;
+                reading=false;nextRead=SystemClock.elapsedRealtime()+30000;
+                posts=result;feedNote=status;displayChannel();
+            });
+        });
+    }
+    String local(Instant time){
+        return java.time.format.DateTimeFormatter.ofPattern("dd/MM HH:mm",Locale.US)
+            .withZone(java.time.ZoneId.systemDefault()).format(time);
+    }
+    void displayChannel(){
+        if(!reading)feedState.setText(feedNote);
+        Instant now=Instant.now();
+        StringBuilder out=new StringBuilder();
+        for(Five f:posts){
+            if(!f.upcoming(now))continue;
+            out.append(f.pair).append(" OTC   •   ").append(f.up?"CALL ↑":"PUT ↓")
+                .append("\nالدخول ").append(local(f.entry)).append("\nالانتهاء ").append(local(f.end()))
+                .append("\nالعائد غير متحقق • للمراجعة فقط\n\n");
+        }
+        if(out.length()==0)out.append("لا توجد إشارة قادمة متحقّق من توقيتها");
+        if(!posts.isEmpty())out.append("\n\nآخر منشور مطابق • ").append(posts.get(0).pair)
+            .append(" OTC • ").append(local(posts.get(0).entry)).append(" • #").append(posts.get(0).post);
+        feedRows.setText(out.toString());
+    }
     void signals(){
         Radar active=Radar.instance;lastUpdate=active==null?0:active.updated;
+        button("إشارات تليجرام • ٥ دقائق",true,()->show(12));
         text("الإشارات • آخر فحص",23,SILVER);
         button("تحديث العرض",true,()->show(8));
         Radar r=Radar.instance;
@@ -378,6 +445,7 @@ public class Main extends Activity {
     }
     void dashboard(){
         SharedPreferences p=prefs();venue=p.getString("venue","quotex");
+        if(!p.contains("frame"))p.edit().putInt("frame",5).apply();
         ArrayList<String> codes=plan();
         text("مركز التداول   /   Quotex",23,SILVER);
         text("محاكاة محلية   •   التنفيذ المالي متوقف",15,ROSE);
@@ -620,6 +688,7 @@ public class Main extends Activity {
     public void onBackPressed(){
         if(opening!=null){opening.finish();return;}
         if(busy)return;
+        if(page==12){show(8);return;}
         if(page==2&&web!=null&&web.canGoBack())web.goBack();else if(page==6)logout(Api.admin);else if(page==5)show(0);
         else if(page>=2)show(1);else moveTaskToBack(true);
     }
