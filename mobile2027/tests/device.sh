@@ -25,8 +25,8 @@ adb shell settings put global heads_up_notifications_enabled 0
 adb shell settings put secure immersive_mode_confirmations confirmed
 adb shell settings put secure user_setup_complete 1
 adb shell settings put global device_provisioned 1
-adb shell wm size 1080x2300
-adb shell wm density 370
+adb shell wm size 720x1536
+adb shell wm density 250
 sleep 8
 adb install mobile2027/build/apk/BT5AB-Auto-2027.apk
 adb shell settings put global animator_duration_scale 1
@@ -41,16 +41,18 @@ adb shell wm dismiss-keyguard
 adb shell am force-stop com.bt5ab.auto2027
 adb shell cmd statusbar collapse
 sleep 1
-adb shell am start -W -n com.bt5ab.auto2027/.Main
+adb shell settings put global animator_duration_scale 1.0
+adb shell am start -n com.bt5ab.auto2027/.Main
 # Capture multiple frames because emulator launch and rendering latency vary.
 sleep 0.8
-for frame in 1 2 3 4 5; do
+for frame in {1..10}; do
     adb exec-out screencap > "$RUNNER_TEMP/intro-$frame.raw"
     sleep 0.32
 done
 adb shell dumpsys window | grep -E "mCurrentFocus|mFocusedApp" || true
 adb logcat -d -b crash | tail -35
-python3 - "$RUNNER_TEMP"/intro-*.raw <<'INTRO'
+intro_result=0
+python3 - "$RUNNER_TEMP"/intro-*.raw <<'INTRO' || intro_result=$?
 import struct,sys
 for path in sys.argv[1:]:
     raw=open(sys.argv[1],"rb").read()
@@ -93,7 +95,7 @@ region=pixels[w*h:3*w*h]
 assert sum(c>120 for c in region[::4])>500, "screenshot is blank"
 print("Non-blank Android screenshot verified",w,h)
 SCREEN
-        exit 0
+        exit "$intro_result"
     fi
     adb shell input keyevent BACK
     adb shell wm dismiss-keyguard
