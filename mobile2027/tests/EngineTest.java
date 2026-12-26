@@ -95,6 +95,7 @@ public class EngineTest {
         check(Engine.riskError(200,200,1000).contains("10.00"),"stop exceeds entered balance");
         check(Engine.riskError(2000,200,1000).isEmpty(),"stop within balance");
         check(!Engine.riskError(2000,1200,1000).isEmpty(),"stake exceeds stop");
+        check(Engine.nextStep(3,0,-200)==1&&Engine.size(200,1,10)==200&&Engine.nextStep(3,1,-200)==0,"M1 retry once at unchanged stake");
         System.out.println(count+" checks passed");
         if(args.length>0){
             Scanner in=new Scanner(System.in).useLocale(Locale.US);

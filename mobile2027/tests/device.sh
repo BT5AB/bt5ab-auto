@@ -31,6 +31,9 @@ sleep 8
 python3 -c "import PIL" || python3 -m pip install Pillow
 adb install mobile2027/build/apk/BT5AB-Auto-2027.apk
 adb shell settings put global animator_duration_scale 1
+if adb shell dumpsys window | grep "mCurrentFocus=.*Application Not Responding: com.google.android.apps.nexuslauncher" >/dev/null; then
+    adb shell am force-stop com.google.android.apps.nexuslauncher
+fi
 adb shell input keyevent KEYCODE_WAKEUP
 adb shell wm dismiss-keyguard
 adb shell am start -W -n com.bt5ab.auto2027/.Main

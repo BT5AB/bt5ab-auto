@@ -315,6 +315,7 @@ public class Main extends Activity {
         button("فتح المنصة",false,()->show(2));
     }
     long lastUpdate;
+    boolean oneMinute;
     int feedGeneration;
     boolean reading;
     long nextRead;
@@ -323,8 +324,13 @@ public class Main extends Activity {
     List<Five> posts=Collections.emptyList();
     void channel(){
         text("استراتيجيات BT5AB",21,MINT);
-        text("مدة الإشارة ٥ دقائق • للمراجعة فقط، دون تنفيذ تلقائي.",14,MUTED);
-        text("بتوقيت الجهاز • "+java.time.ZoneId.systemDefault().getId()+" • تحديث كل ٣٠ ثانية أثناء العرض",13,MUTED);
+        LinearLayout periods=new LinearLayout(this);body.addView(periods);
+        for(boolean one:new boolean[]{true,false}){
+            Button tab=chip(periods,one?"دقيقة واحدة":"خمس دقائق",()->{oneMinute=one;show(12);});
+            if(one==oneMinute){tab.setBackground(panel(true));tab.setTextColor(BLACK);}
+        }
+        text("للمراجعة فقط • بتوقيت الجهاز • "+java.time.ZoneId.systemDefault().getId(),14,MUTED);
+        text(oneMinute?"تحديث كل ١٠ ثوانٍ أثناء العرض":"تحديث كل ٣٠ ثانية أثناء العرض",13,MUTED);
         button("تحديث الإشارات",true,this::readChannel);
         feedState=text("",14,MUTED);feedRows=card("");
         button("عودة لإشارات الرادار",false,()->show(8));
@@ -334,24 +340,18 @@ public class Main extends Activity {
         if(reading||page!=12)return;
         int generation=feedGeneration;
         reading=true;feedState.setText("جارٍ تحديث الإشارات…");
+        boolean one=oneMinute;
         io.execute(()->{
             List<Five> found=Collections.emptyList();
             String note="تعذر تحديث الإشارات";
-            java.net.HttpURLConnection c=null;
             try{
-                c=(java.net.HttpURLConnection)new java.net.URL(Five.URL).openConnection();
-                c.setUseCaches(false);c.setInstanceFollowRedirects(false);
-                c.setConnectTimeout(8000);c.setReadTimeout(10000);
-                int status=c.getResponseCode();
-                if(status==200){
-                    found=Five.read(Api.read(c.getInputStream()));
-                    note=found.isEmpty()?"لا توجد إشارات مطابقة للتنسيق":"آخر فحص • "+local(Instant.now());
-                }else note="تعذر تحديث الإشارات • "+status;
-            }catch(Exception ignored){}finally{if(c!=null)c.disconnect();}
+                found=Api.feed(one);
+                note=found.isEmpty()?"لا توجد إشارات مطابقة للتنسيق":"آخر فحص • "+local(Instant.now());
+            }catch(Exception ignored){}
             final List<Five> result=found;final String status=note;
             ui.post(()->{
                 if(page!=12||generation!=feedGeneration||isDestroyed())return;
-                reading=false;nextRead=SystemClock.elapsedRealtime()+30000;
+                reading=false;nextRead=SystemClock.elapsedRealtime()+(one?10000:30000);
                 posts=result;feedNote=status;displayChannel();
             });
         });
@@ -433,12 +433,13 @@ public class Main extends Activity {
         }
         venue=saved;return plan;
     }
-    void launch(ArrayList<String> codes,long[] v,boolean analysis){
+    void launch(ArrayList<String> codes,long[] v,boolean analysis){launch(codes,v,analysis,false);}
+    void launch(ArrayList<String> codes,long[] v,boolean analysis,boolean m1){
         if(codes.isEmpty()){warn("اختر زوجاً واحداً على الأقل");return;}
         if(Build.VERSION.SDK_INT>=33&&checkSelfPermission("android.permission.POST_NOTIFICATIONS")!=0)
             requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"},27);
         startForegroundService(new Intent(this,Radar.class).putExtra("platform",platform).putExtra("id",id)
-            .putExtra("analysis",analysis).putExtra("venue",venue).putStringArrayListExtra("codes",codes)
+            .putExtra("m1",m1).putExtra("analysis",analysis).putExtra("venue",venue).putStringArrayListExtra("codes",codes)
             .putExtra("stake",v[0]).putExtra("loss",v[1]).putExtra("profit",v[2]));
         ui.postDelayed(()->{if(page==1)show(1);},450);
     }
@@ -490,6 +491,13 @@ public class Main extends Activity {
                 try{
                     launch(codes,v,false);
                 }catch(Exception e){warn("تعذر تشغيل المحاكاة");}
+            });
+            text("محاكاة مستقلة لإشارات الدقيقة • OTC فقط. بعد خسارة مؤكدة تنتظر إشارة مؤهلة على الزوج نفسه لمحاولة واحدة بالمبلغ نفسه، دون زيادة. تتطلب بيانات السوق.",14,MUTED);
+            button("محاكاة الدقيقة • إعادة بنفس المبلغ",false,()->{
+                if(venue.equals("quotex_live")){warn("اختر سوق OTC");return;}
+                long[] v=(long[])preview.getTag();
+                if(v==null){warn(preview.getText().toString());return;}
+                try{launch(codes,v,false,true);}catch(Exception e){warn("تعذر تشغيل المحاكاة");}
             });
         }else button("متابعة الإشارات",true,()->show(8));
         text("المتابعة بالخلفية أثناء ظهور إشعار الخدمة",14,MUTED);

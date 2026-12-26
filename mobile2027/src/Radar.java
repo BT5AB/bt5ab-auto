@@ -22,7 +22,7 @@ public class Radar extends Service {
     private List<String> codes;
     private String venue;
     private int frame,mask,mode,factor,step,min;
-    private boolean analyzeOnly,align,trend;
+    private boolean analyzeOnly,align,trend,m1;
     volatile long updated,session,nextStake;
     private String retry="";
     final Map<String,String> reports=new ConcurrentHashMap<>();
@@ -65,6 +65,8 @@ public class Radar extends Service {
         mode=store.getInt("mode",0);factor=store.getInt("factor",20);
         align=store.getBoolean("align",true);trend=store.getBoolean("trend",false);
         analyzeOnly=i.getBooleanExtra("analysis",false);nextStake=stake;
+        m1=i.getBooleanExtra("m1",false);
+        if(m1){mode=3;factor=10;frame=1;}
         if(mask==0){halt("اختر استراتيجية واحدة على الأقل");return START_NOT_STICKY;}
         instance=this; status="جارٍ التحقق من العضوية ومصادر الأسعار…";
         worker.execute(this::tick);
@@ -93,6 +95,7 @@ public class Radar extends Service {
             if(stopped)return;
             if(store.contains("pending"))status="بانتظار شمعة تسوية المحاكاة";
             else if(!analyzeOnly&&!allowed()){halt("توقفت المحاكاة عند حد المخاطر");return;}
+            else if(m1)minuteScan();
             else scan();
             failures=0;
         }catch(Exception e){
@@ -102,7 +105,7 @@ public class Radar extends Service {
             status="المحاكاة معلّقة • تعذر تحديث العضوية أو بيانات السوق. إعادة المحاولة بعد "+delay+" ث";
         }
         if(!stopped&&!worker.isShutdown())worker.schedule(this::tick,failures==0?
-            60500-System.currentTimeMillis()%60000:delay*1000L,TimeUnit.MILLISECONDS);
+            (m1?10000:60500-System.currentTimeMillis()%60000):delay*1000L,TimeUnit.MILLISECONDS);
     }
     boolean allowed(){return step<=3&&nextStake<=100000000&&Engine.allowed(daily(store),nextStake,loss,profit);}
     JSONObject request(String market,List<String> batch,Long minute)throws Exception{
@@ -112,6 +115,53 @@ public class Radar extends Service {
         if(!stopped&&!reply.getBoolean("enabled"))halt("النسخ التجريبي متوقف • بانتظار تفعيل بيانات السوق من الإدارة");
         if(!stopped&&!market.equals(reply.getString("venue")))throw new JSONException("venue");
         return reply;
+    }
+    private void minuteScan()throws Exception{
+        status=retry.isEmpty()?"محاكاة الدقيقة • انتظار إشارة مؤهلة":"محاكاة الدقيقة • انتظار محاولة بنفس المبلغ على "+retry.substring(7);
+        for(Five f:Api.feed(true)){
+            if(stopped)return;
+            String code=f.pair+"_otc";
+            if(!f.upcoming(Instant.now())||!retry.isEmpty()&&!retry.equals("quotex:"+code))continue;
+            if(!store.getBoolean("auto",false)&&!codes.contains(code)&&!codes.contains("quotex:"+code))continue;
+            long at=f.entry.toEpochMilli();
+            if(at<=store.getLong("lastMinuteEntry",0))continue;
+            JSONObject reply=request("quotex",Collections.singletonList(code),null);
+            if(stopped)return;
+            JSONArray a=reply.getJSONArray("results");
+            status="معلّق • لا يوجد عائد مؤهل متحقق أو شموع حديثة";
+            if(a.length()!=1)return;
+            JSONObject item=a.getJSONObject(0);
+            if(!code.equals(item.getString("code"))||!item.optBoolean("eligible"))return;
+            double pct=item.getDouble("pct");
+            JSONArray bars=item.getJSONArray("bars");
+            if(bars.length()<60)return;
+            double[][] prices=new double[bars.length()][4];
+            for(int k=0;k<bars.length();k++){
+                JSONObject b=bars.getJSONObject(k);
+                prices[k]=new double[]{b.getDouble("open"),b.getDouble("high"),b.getDouble("low"),b.getDouble("close")};
+            }
+            int[] v=Engine.analyze(prices,Engine.baseVotes(prices));
+            int side=f.up?1:-1;
+            double[] bar=prices[prices.length-1];
+            if(v[6]==-side||trend&&v[6]!=side||Math.abs(bar[0]-bar[3])<=(bar[1]-bar[2])*.1){
+                status="تخطّي إشارة الدقيقة • شمعة دوجي أو اتجاه غير مناسب";return;
+            }
+            long close=bars.getJSONObject(bars.length()-1).getLong("time")*1000+60000;
+            long observed=item.getLong("observedAt");
+            JSONObject trade=new JSONObject().put("symbol",f.pair+" OTC").put("venue","quotex").put("code",code)
+                .put("side",side).put("stake",stake).put("pct",pct).put("minute",at)
+                .put("frame",1).put("session",session).put("fixedRetry",step==1);
+            synchronized(this){
+                long now=System.currentTimeMillis();
+                if(stopped||store.contains("pending")||!allowed()||!f.upcoming(Instant.ofEpochMilli(now))
+                    ||pct<=min||at-observed>60000||!Engine.eligible(pct,now-observed,now-close))return;
+                if(!store.edit().putString("pending",trade.toString()).putLong("lastMinuteEntry",at).commit()){
+                    halt("تعذر حفظ المحاكاة");return;
+                }
+                status="محاكاة دقيقة • "+f.pair+" • $"+amount(stake)+(step==1?" • محاولة ثانية":"");
+            }
+            return;
+        }
     }
     void scan()throws Exception{
         String market=venue;
