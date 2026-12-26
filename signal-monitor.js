@@ -38,6 +38,7 @@ export function monitor(read=readSource,clock=Date.now){
 function page(report){
   const labels={starting:"بدء الفحص",stale:"فحص قديم",parsed:"تمت القراءة",unavailable:"تعذرت القراءة"};
   return `<!doctype html><html lang="ar" dir="rtl"><meta charset="utf-8">
+  <meta name="deriv-site-verification" content="ed4190a916a6856a333e3c5ab960ca9a2417ace010bff62db6b32c3c36abb55b">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>BT5AB | حالة الإشارات</title>
   <style>body{background:#080d20;color:#edf3ff;font:18px/1.7 system-ui;margin:8vh auto;padding:18px;max-width:560px}
