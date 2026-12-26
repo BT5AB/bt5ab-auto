@@ -1,5 +1,6 @@
+import {members} from "./member-auth.js";
 import {readFileSync} from "node:fs";
-const assets=new Map(["radar.html","radar.js","connect.html","connect.js","deriv.js"].map(name=>[
+const assets=new Map(["member.html","member.js","radar.html","radar.js","connect.html","connect.js","deriv.js"].map(name=>[
   "/"+name,readFileSync(new URL(name,import.meta.url),"utf8")
 ]));
 import {radar} from "./scanner.js";
@@ -42,7 +43,7 @@ function page(report){
   <style>body{background:#080d20;color:#edf3ff;font:18px/1.7 system-ui;margin:8vh auto;padding:18px;max-width:560px}
   article{margin:14px 0;background:#161e37;border:1px solid #36496b;padding:20px;border-radius:18px}
   b,a{color:#61f5e3}small{color:#bfcae4}h1{font-size:26px}</style>
-  <b>BT5AB</b><h1>حالة استقبال الإشارات</h1><a href="/radar.html">ماسح المؤشرات · استراتيجيات BT5AB</a><br><a href="/connect.html">ربط حساب Deriv التجريبي ←</a>
+  <b>BT5AB</b><h1>حالة استقبال الإشارات</h1><a href="/radar.html">ماسح المؤشرات · استراتيجيات BT5AB</a><br><a href="/member.html">النسخ التجريبي عبر Deriv ←</a>
   ${report.deriv?`<article><b>Deriv • عروض السوق</b><br>أزواج فوركس مفتوحة: ${report.deriv.openForex}
   ${report.deriv.quotes.map(q=>`<p>${q.symbol==="R_100"?"مؤشر Volatility 100 الاصطناعي":"EUR/USD"} · ${q.direction} · ${q.minutes} د<br>عرض بدولار واحد • صافي العائد عند الربح ${q.netPct}%<br><small>وقت العرض UTC <bdi>${q.observedAt.slice(11,19)}</bdi></small></p>`).join("")}
   <small>عروض لحظة الفحص فقط، لا تمثّل إشارات أو صفقات. قد تخسر مبلغ العقد بالكامل.</small></article>`:"<article>بانتظار بيانات Deriv الحديثة</article>"}
@@ -55,6 +56,7 @@ function page(report){
 if(import.meta.main){
   const {poll,report:signals}=monitor();
   const scanner=radar();
+  const member=members(scanner);
   void scanner.poll();
   setInterval(scanner.poll,1000);
   let market=null;
@@ -67,6 +69,7 @@ if(import.meta.main){
   createServer((req,res)=>{
     res.setHeader("Cache-Control","no-store");
     res.setHeader("Content-Security-Policy","default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'");
+    if(req.url.startsWith("/member/"))return member(req,res).catch(()=>res.end());
     if(!["GET","HEAD"].includes(req.method))return res.writeHead(405).end();
     if(req.url==="/radar")return res.writeHead(200,{"Content-Type":"application/json"}).end(JSON.stringify(scanner.status()));
     if(assets.has(req.url)){
