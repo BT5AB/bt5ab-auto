@@ -31,18 +31,27 @@ sleep 8
 adb install mobile2027/build/apk/BT5AB-Auto-2027.apk
 adb shell settings put global animator_duration_scale 1
 adb shell am start -W -n com.bt5ab.auto2027/.Main
-sleep 1.6
-adb exec-out screencap > "$RUNNER_TEMP/intro.raw"
-python3 - "$RUNNER_TEMP/intro.raw" <<'INTRO'
+# Capture multiple frames because emulator launch and rendering latency vary.
+sleep 0.8
+for frame in 1 2 3 4 5; do
+    adb exec-out screencap > "$RUNNER_TEMP/intro-$frame.raw"
+    sleep 0.32
+done
+python3 - "$RUNNER_TEMP"/intro-*.raw <<'INTRO'
 import struct,sys
-raw=open(sys.argv[1],"rb").read()
-w,h,fmt=struct.unpack_from("<III",raw)
-rgba=raw[-w*h*4:]
-def mint(y0,y1):
-    area=rgba[int(w*h*y0)*4:int(w*h*y1)*4]
-    return sum(r<100 and g>160 and b>120 for r,g,b in zip(area[::4],area[1::4],area[2::4]))
-assert mint(.29,.5)>w*h*.005, "opening emblem missing"
-assert mint(.62,.84)>100, "opening chart missing"
+for path in sys.argv[1:]:
+    raw=open(sys.argv[1],"rb").read()
+    w,h,fmt=struct.unpack_from("<III",raw)
+    rgba=raw[-w*h*4:]
+    def mint(y0,y1):
+        area=rgba[int(w*h*y0)*4:int(w*h*y1)*4]
+        return sum(r<100 and g>160 and b>120 for r,g,b in zip(area[::4],area[1::4],area[2::4]))
+    emblem,chart=mint(.29,.5),mint(.62,.84)
+    print(path,w,h,emblem,chart)
+    if emblem>w*h*.005 and chart>100:
+        break
+else:
+    raise AssertionError("opening emblem and chart missing from captured frames")
 print("Verified opening emblem and illuminated chart on Android 15")
 INTRO
 sleep 4
