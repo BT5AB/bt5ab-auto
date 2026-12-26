@@ -70,7 +70,7 @@ if(import.meta.main){
     if(!["GET","HEAD"].includes(req.method))return res.writeHead(405).end();
     if(req.url==="/radar")return res.writeHead(200,{"Content-Type":"application/json"}).end(JSON.stringify(scanner.status()));
     if(assets.has(req.url)){
-      res.setHeader("Content-Security-Policy",`default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; connect-src ${req.url==='/radar.html'?"'self'":"https://api.derivws.com wss://api.derivws.com"}; frame-ancestors 'none'; form-action 'none'; base-uri 'none'`);
+      res.setHeader("Content-Security-Policy",`default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; connect-src ${req.url==='/radar.html'?"'self'":"'self' https://api.derivws.com wss://api.derivws.com"}; frame-ancestors 'none'; form-action 'none'; base-uri 'none'`);
       res.setHeader("Referrer-Policy","no-referrer");
       res.setHeader("X-Content-Type-Options","nosniff");
       return res.writeHead(200,{"Content-Type":req.url.endsWith(".js")?"text/javascript":"text/html; charset=utf-8"}).end(assets.get(req.url));

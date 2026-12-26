@@ -1,9 +1,10 @@
-import {practice,requestFor} from "./deriv.js";
+import {practice,requestFor,signalOrder} from "./deriv.js";
 const by=id=>document.getElementById(id);
 const {app,token,link,login,panel,account,asset,side,minutes,quote,buy,status}=
  Object.fromEntries("app token link login panel account asset side minutes quote buy status".split(" ").map(k=>[k,by(k)]));
 let credentials,deadline=0,busy=false;
 function clearSession(){
+  active=null;
   credentials=null;
   token.value=app.value="";
   account.replaceChildren();
@@ -72,3 +73,63 @@ async function run(confirm){
 }
 quote.onclick=()=>run(false);
 buy.onclick=()=>run(true);
+
+let active=null;
+const arm=by("arm"),stop=by("stop");
+function finish(message){
+ active=null;
+ busy=false;
+ arm.hidden=false;
+ stop.hidden=true;
+ for(const c of [account,asset,side,minutes,quote])c.disabled=false;
+ status.textContent=message;
+}
+stop.onclick=()=>finish("توقف الانتظار. لم يتم إرسال أمر.");
+arm.onclick=async()=>{
+ if(busy||!credentials)return;
+ if(active)return;
+ if(!navigator.locks)return finish("افتح في Chrome لتفعيل حماية التكرار.");
+ const accountId=account.value;
+ if(!window.confirm("نسخ إشارة جديدة واحدة تلقائياً على الحساب التجريبي "+accountId+"؟ دولار واحد لمدة ٥ دقائق بعائد ٨٥–٩٢٪. قد تخسر الدولار التجريبي."))return;
+ const session=active={start:Date.now()};
+ busy=true;
+ arm.hidden=true;
+ stop.hidden=false;
+ for(const c of [account,asset,side,minutes,quote,buy])c.disabled=true;
+ const current=()=>active===session&&Date.now()-session.start<900000;
+ let reserved=false;
+ try{
+  while(current()){
+   status.textContent="بانتظار إشارة جديدة من الماسح • "+Math.ceil((session.start+900000-Date.now())/1000)+" ث";
+   const res=await fetch("/radar",{cache:"no-store",redirect:"error",signal:AbortSignal.timeout(7000)});
+   if(!res.ok)throw Error("offline");
+   const {history,time}=await res.json();
+   if(!current())break;
+   if(!(Math.abs(time-Date.now())<5000))throw Error("clock");
+   const q=history[0];
+   if(q&&Date.parse(q.observedAt)>session.start){
+    signalOrder(q,session.start);
+    status.textContent="التحقق من عرض جديد • "+q.symbol+" "+q.direction;
+    const result=await practice({...credentials,accountId,request:q,signalAfter:session.start,confirm:true,
+     reserve:()=>navigator.locks.request("bt5-demo",()=>{
+      if(!current()||Date.now()<Number(localStorage.getItem("bt5-demo-lock")))return false;
+      signalOrder(q,session.start);
+      localStorage.setItem("bt5-demo-lock",String(Date.now()+320000));
+      reserved=true;
+      stop.hidden=true;
+      status.textContent="جارٍ إرسال الطلب والتحقق من الرد";
+      return true;
+     })});
+    if(active===session)finish("أكدت Deriv العقد التجريبي "+result.contractId+" • "+q.symbol+" "+q.direction+" • "+result.quote.netPct+"٪. توقف النسخ.");
+    return;
+   }
+   await new Promise(resolve=>setTimeout(resolve,1500));
+  }
+  if(active===session)finish("انتهت مهلة الانتظار بلا تنفيذ.");
+ }catch(e){
+  if(active===session)finish(reserved?"تعذر تأكيد التنفيذ. راجع سجل المنصة قبل أي محاولة أخرى.":
+   e.message==="portfolio"?"يوجد عقد مفتوح أو تعذر التحقق من العقود. توقف النسخ.":
+   e.message==="clock"?"تحقق من ساعة جهازك. توقف النسخ.":
+   "توقف النسخ دون إرسال أمر. راجع الاتصال والصلاحيات وحداثة الإشارة والعائد ومهلة حماية التكرار.");
+ }
+};

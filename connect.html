@@ -13,6 +13,7 @@ button:disabled{opacity:.45}small{color:#bdcce3}output{overflow-wrap:anywhere}[h
 <h1>حساب التدريب</h1>
 <b>Deriv Options · USD</b>
 <p>استخدم حساب اختبار منفصلاً. رمز الوصول قد يمنح صلاحيات تداول حقيقية. لا ترسله لأحد.</p>
+<output id="status" aria-live="polite">لم يتم الربط بعد. النسخ التلقائي متوقف.</output>
 <section id="login">
 <label>معرّف تطبيق PAT من Deriv<input id="app" dir="ltr" autocomplete="off"></label>
 <label>رمز الوصول الشخصي PAT<input type="password" dir="ltr" id="token" autocomplete="off"></label>
@@ -21,12 +22,12 @@ button:disabled{opacity:.45}small{color:#bdcce3}output{overflow-wrap:anywhere}[h
 </section>
 <section id="panel" hidden>
 <label>الحساب والرصيد التجريبي<select id="account" dir="ltr"></select></label>
+<section><b>استراتيجيات BT5AB · الماسح</b><p>أوقف أي بوت آخر أولاً. اترك الصفحة مفتوحة. يتوقف الربط بعد محاولة واحدة أو ١٥ دقيقة. الإيقاف يمنع الأوامر الجديدة فقط.</p><button id="arm">نسخ الإشارة التالية تلقائياً · ١ دولار تجريبي · ٥ دقائق</button><button hidden id="stop">إيقاف الانتظار</button></section>
 <label>السوق<select id="asset"><option value="">اختر الأصل</option><option value="frxEURUSD">EUR/USD</option><option value="1HZ100V">Volatility 100 (1s)</option><option value="R_100">Volatility 100 · مؤشر اصطناعي</option></select></label>
 <label>الاتجاه<select id="side"><option value="">اختر الاتجاه</option><option value="CALL">صعود CALL</option><option value="PUT">هبوط PUT</option></select></label>
 <label>المدة<select id="minutes"><option value="5">٥ دقائق</option><option value="1">دقيقة واحدة</option></select></label>
 <button id="quote">طلب عرض بدولار تجريبي واحد</button>
 <button id="buy" disabled>تنفيذ عقد تجريبي واحد بعائد 85٪ إلى 92٪</button>
 </section>
-<output id="status" aria-live="polite">لم يتم الربط بعد. النسخ التلقائي متوقف.</output>
 <button id="exit">مسح الجلسة</button>
 <script type="module" src="/connect.js"></script></html>

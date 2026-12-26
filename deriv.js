@@ -73,7 +73,7 @@ export function demoURL(raw){
     !url.username&&!url.password&&!url.hash&&url.searchParams.get("otp"),"not a demo session");
   return url.href;
 }
-export async function practice({token,appId,accountId,request,confirm=false,rest=fetch,connect=socket,reserve}){
+export async function practice({token,appId,accountId,request,confirm=false,rest=fetch,connect=socket,reserve,signalAfter}){
   check(token&&appId&&accountId&&/^[a-zA-Z0-9_-]+$/.test(accountId),"missing demo credentials");
   async function api(path,method="GET"){
     const res=await rest(base+path,{method,redirect:"error",signal:AbortSignal.timeout(9000),
@@ -84,17 +84,24 @@ export async function practice({token,appId,accountId,request,confirm=false,rest
   const accounts=await api("/accounts");
   const a=accounts.find(x=>x.account_id===accountId);
   check(a?.account_type==="demo"&&a.status==="active"&&a.currency==="USD","active USD demo account required");
-  const req=requestFor(request.underlying_symbol,request.contract_type,request.duration,Math.round(request.amount*100));
+  const automatic=signalAfter!==undefined;
+  const req=automatic?signalOrder(request,signalAfter):requestFor(request.underlying_symbol,request.contract_type,request.duration,Math.round(request.amount*100));
   check(number(a.balance)>=req.amount,"insufficient demo balance");
   const session=await api("/accounts/"+accountId+"/otp","POST");
   const ws=await connect(demoURL(session.url));
   try{
+    if(automatic){
+      const {portfolio}=await ws.send({portfolio:1});
+      check(Array.isArray(portfolio?.contracts)&&portfolio.contracts.length===0,"portfolio");
+      signalOrder(request,signalAfter);
+    }
     const proposal=await ws.send(req);
     const quote=validateQuote(proposal,req);
     if(!confirm)return {mode:"demo",quote,submitted:false};
     check(confirm===true&&quote.eligible,"payout outside 85-92");
     check(typeof reserve==="function"&&await reserve()===true,"previous attempt pending");
     validateQuote(proposal,req);
+    if(automatic)signalOrder(request,signalAfter);
     const result=await ws.send({buy:proposal.proposal.id,price:req.amount});
     const b=result.buy;
     check(result.echo_req?.buy===proposal.proposal.id&&b?.contract_id&&b.transaction_id&&
@@ -121,4 +128,12 @@ if(typeof process!=="undefined"&&import.meta.main){
       console.log(result);
     }
   }catch{console.error("Could not verify the request. Check account, market and contract history before any further action.");process.exitCode=1;}
+}
+
+export function signalOrder(q,after,now=Date.now()){
+  const at=Date.parse(q?.observedAt);
+  check(Number.isFinite(after)&&at>after&&now>=at&&now-at<10000,"expired");
+  check(q.eligible===true&&q.minutes===5&&q.stake===1&&q.gross>=1.85&&q.gross<=1.92&&
+    typeof q.symbol==="string"&&/^[A-Za-z0-9_.-]{1,48}$/.test(q.symbol)&&!/otc/i.test(q.symbol),"invalid signal");
+  return {...requestFor("1HZ100V",q.direction,5,100),underlying_symbol:q.symbol};
 }
