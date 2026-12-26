@@ -1,3 +1,4 @@
+import {publicMarket} from "./deriv.js";
 import {createServer} from "node:http";
 import {readSource,upcoming} from "./demo-worker.js";
 
@@ -37,6 +38,9 @@ function page(report){
   article{margin:14px 0;background:#161e37;border:1px solid #36496b;padding:20px;border-radius:18px}
   b,a{color:#61f5e3}small{color:#bfcae4}h1{font-size:26px}</style>
   <b>BT5AB</b><h1>حالة استقبال الإشارات</h1>
+  ${report.deriv?`<article><b>Deriv • عروض السوق</b><br>أزواج فوركس مفتوحة: ${report.deriv.openForex}
+  ${report.deriv.quotes.map(q=>`<p>${q.symbol==="R_100"?"مؤشر Volatility 100 الاصطناعي":"EUR/USD"} · ${q.direction} · ${q.minutes} د<br>عرض بدولار واحد • صافي العائد عند الربح ${q.netPct}%<br><small>وقت العرض UTC <bdi>${q.observedAt.slice(11,19)}</bdi></small></p>`).join("")}
+  <small>عروض لحظة الفحص فقط، لا تمثّل إشارات أو صفقات. قد تخسر مبلغ العقد بالكامل.</small></article>`:"<article>بانتظار بيانات Deriv الحديثة</article>"}
   للقراءة فقط • لا يوجد حساب وسيط مرتبط ولا تُرسل أوامر.
   ${report.sources.map(s=>`<article><b>${s.seconds===60?"دقيقة واحدة":"خمس دقائق"}</b> · ${labels[s.status]}
   ${s.status==="parsed"?`<br>إشارات مطابقة في العينة الأخيرة: ${s.parsed}<br>${s.upcoming?"يوجد موعد قادم":"لا يوجد موعد قادم متحقق"}`:""}
@@ -44,7 +48,14 @@ function page(report){
   <a href="/">تحديث الحالة</a><p><small>قد تتوقف الخدمة المجانية أثناء الخمول. أعد التحديث بعد بضع ثوانٍ عند بدء الفحص.</small></p></html>`;
 }
 if(import.meta.main){
-  const {poll,report}=monitor();
+  const {poll,report:signals}=monitor();
+  let market=null;
+  const refresh=async()=>{
+    try{market=await publicMarket();}catch{market=null;}
+    setTimeout(refresh,20000);
+  };
+  void refresh();
+  const report=()=>({...signals(),deriv:market&&Date.now()-market.at<35000?market:null});
   createServer((req,res)=>{
     res.setHeader("Cache-Control","no-store");
     res.setHeader("Content-Security-Policy","default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'");
