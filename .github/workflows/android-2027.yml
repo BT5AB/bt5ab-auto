@@ -1,0 +1,44 @@
+name: Android Auto Copy 2027
+on:
+  workflow_dispatch:
+  push:
+    branches: [auto-copy-2027]
+    paths: ['mobile2027/**', '.github/workflows/android-2027.yml']
+permissions:
+  contents: read
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - uses: android-actions/setup-android@v3
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - run: node --test --test-isolation=none test/*.test.js
+      - name: Compile, test and verify
+        run: |
+          sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
+          export SDK_DIR="$RUNNER_TEMP/sdk" TOOLS="$ANDROID_HOME/build-tools/35.0.0" PLATFORM_JAR="$ANDROID_HOME/platforms/android-35/android.jar"
+          mkdir -p "$SDK_DIR"
+          cd "$SDK_DIR"
+          curl -fsSL https://repo.maven.apache.org/maven2/org/eclipse/jdt/ecj/3.40.0/ecj-3.40.0.jar -o ecj.jar
+          echo "05cc22a24e7982970f63a405fc6c820bc80b806f27f3c5a6236fc475f8f7152b  ecj.jar" | sha256sum -c -
+          cd "$GITHUB_WORKSPACE/mobile2027"
+          bash test.sh
+          gradle --no-daemon assembleDebug
+      - uses: actions/upload-artifact@v4
+        with:
+          name: BT5AB-Auto-2027
+          path: |
+            mobile2027/build/apk/*.apk
+            mobile2027/build/apk/*.sha256
+          if-no-files-found: error

@@ -1,0 +1,45 @@
+package com.bt5ab.auto2027;
+import java.util.*;
+public class EngineTest {
+    static int count;
+    static void check(boolean ok,String label){
+        if(!ok)throw new AssertionError(label);
+        System.out.println("PASS "+label);count++;
+    }
+    public static void main(String[] args){
+        check(!Engine.eligible(84.99,0,0),"block below 85");
+        check(Engine.eligible(85,0,0),"resume at 85");
+        check(!Engine.eligible(Double.NaN,0,0),"missing payout");
+        check(!Engine.eligible(101,0,0),"impossible payout");
+        check(!Engine.eligible(91,60001,0),"expired quote");
+        check(!Engine.eligible(91,0,60000),"expired candle");
+        check(!Engine.eligible(91,0,-1),"future candle");
+        check(!Engine.allowed(-401,100,500,1000),"risk before loss");
+        check(Engine.allowed(-400,100,500,1000),"loss boundary");
+        check(!Engine.allowed(1000,100,500,1000),"profit cap");
+        check(Engine.settle(100,85,1,1,2)==85,"call win cents");
+        check(Engine.settle(100,90,-1,1,2)==-100,"put loss");
+        check(Engine.settle(100,90,1,2,2)==0,"draw");
+        double[][] b=new double[21][4];
+        for(int i=0;i<20;i++)b[i]=new double[]{10,12,9,i<10?10:11};
+        b[20]=new double[]{9,11.9,8,11.5};
+        int[] votes=Engine.votes(b,new int[]{1,1,1,0,0});
+        check(votes[5]==1&&votes[6]==1&&votes[7]==1,"support, trend, false breakdown");
+        check(Engine.consensus(votes)==1,"six confirmations");
+        votes[0]=0;check(Engine.consensus(votes)==0,"five votes wait");
+        b[20]=new double[]{12,13,9.5,10};
+        votes=Engine.votes(b,new int[]{-1,-1,-1,-1,0});
+        check(votes[5]==-1&&votes[7]==-1&&Engine.consensus(votes)==-1,"resistance and false breakout");
+        b[20][3]=Double.NaN;
+        try{Engine.votes(b,new int[5]);throw new AssertionError();}catch(IllegalArgumentException e){check(true,"reject corrupted bar");}
+        System.out.println(count+" checks passed");
+        if(args.length>0){
+            Scanner in=new Scanner(System.in).useLocale(Locale.US);
+            int[] base=new int[5];for(int i=0;i<5;i++)base[i]=in.nextInt();
+            double[][] sample=new double[in.nextInt()][4];
+            for(double[] bar:sample)for(int j=0;j<4;j++)bar[j]=in.nextDouble();
+            in.close();
+            System.out.println("Render candle count = "+sample.length+" ; votes = "+Arrays.toString(Engine.votes(sample,base)));
+        }
+    }
+}

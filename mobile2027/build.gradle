@@ -1,0 +1,6 @@
+plugins { id 'base' }
+tasks.register('assembleDebug', Exec) {
+    environment 'OUT', System.getenv('OUT') ?: layout.buildDirectory.dir('apk').get().asFile.absolutePath
+    commandLine 'bash','build.sh'
+}
+assemble.dependsOn assembleDebug
