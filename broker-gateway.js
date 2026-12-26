@@ -1,3 +1,4 @@
+import {createDemoDispatch} from "./demo-dispatch.js";
 // BT5AB authorized execution boundary. The external executor must implement
 // MEMBER_EXECUTOR_AR.md; this is NOT an undocumented broker API.
 const moneyEq=(a,b)=>Number.isFinite(a)&&Number.isFinite(b)&&Math.round(a*100)===Math.round(b*100);
@@ -39,5 +40,16 @@ export function createBrokerGateway({url="",token="",approvedBrokers=[],demoBrok
  }
  async function submit(o){validateOrder(o);if(clock()<o.issuedAt||clock()>o.validUntil)throw fail("انتهت صلاحية الأمر");return validateReceipt(await request("POST","/orders",{...o,mode:"real"}),o);}
  async function status(o){validateOrder(o);return validateReceipt(await request("GET","/orders/"+encodeURIComponent(o.clientOrderId)+"?memberId="+encodeURIComponent(o.memberId)),o);}
- return {enabled,account,demoAccount,submit,status};
+ async function demoQuote(o){
+  if(o?.mode!=="demo"||o.platform!=="Quotex"||!demoBrokers.includes("Quotex"))throw fail("اتصال التجريبي غير مهيأ");
+  const {memberId,brokerAccountId,symbol,durationSeconds,platform,mode}=o;
+  return request("GET","/demo/quote?"+new URLSearchParams({memberId,brokerAccountId,symbol,durationSeconds,platform,mode}));
+ }
+ async function demoSubmit(o){
+  if(o?.mode!=="demo"||o.platform!=="Quotex"||!demoBrokers.includes("Quotex")||o.payoutMustExceed!==85||
+     !Number.isSafeInteger(o.entryAt)||o.validUntil!==o.entryAt+5000||clock()<o.entryAt||clock()>=o.validUntil)
+    throw fail("رفض طلب التجريبي");
+  return request("POST","/demo/orders",o);
+ }
+ return {enabled,account,demoAccount,submit,status,demoDispatcher:reserve=>createDemoDispatch({gateway:{demoAccount,demoQuote,demoSubmit},clock,reserve})};
 }
