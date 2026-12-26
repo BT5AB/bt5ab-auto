@@ -4,7 +4,12 @@ set -euo pipefail
 export PATH="$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
 image='system-images;android-35;google_apis;x86_64'
 sdkmanager "$image" 'emulator' 'platform-tools' >/dev/null
-echo no | avdmanager create avd -n auto2027 -k "$image" --force
+export ANDROID_AVD_HOME="$HOME/.android/avd"
+mkdir -p "$ANDROID_AVD_HOME"
+avdmanager create avd --name auto2027 --package "$image" --device pixel_5 --force </dev/null
+ini=$(find "$HOME" "$RUNNER_TEMP" -name auto2027.ini -print -quit 2>/dev/null || true)
+if [[ -n "$ini" ]]; then export ANDROID_AVD_HOME="$(dirname "$ini")"; fi
+emulator -list-avds
 emulator -avd auto2027 -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -accel on >"$RUNNER_TEMP/emulator.log" 2>&1 &
 pid=$!
 trap 'adb emu kill || true' EXIT
