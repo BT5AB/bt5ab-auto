@@ -37,7 +37,7 @@ public class Radar extends Service {
         PendingIntent open=PendingIntent.getActivity(this,0,new Intent(this,Main.class),PendingIntent.FLAG_IMMUTABLE);
         PendingIntent stop=PendingIntent.getService(this,1,new Intent(this,Radar.class).setAction("end"),PendingIntent.FLAG_IMMUTABLE);
         startForeground(27,new Notification.Builder(this,"scan").setSmallIcon(android.R.drawable.ic_menu_compass)
-            .setContentTitle("BT5AB   /   2027").setContentText("تحليل مرجعي ومحاكاة فقط").setContentIntent(open)
+            .setContentTitle("BT5 النسخ").setContentText("تحليل مرجعي ومحاكاة فقط").setContentIntent(open)
             .addAction(new Notification.Action.Builder((android.graphics.drawable.Icon)null,"إيقاف",stop).build()).setOngoing(true).build());
         id=i.getStringExtra("id");
         if(id==null||!id.matches("[0-9]{4,30}")){stopSelf();return START_NOT_STICKY;}

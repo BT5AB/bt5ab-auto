@@ -51,9 +51,8 @@ public class Main extends Activity {
         f.setBackground(panel(false));pad(f,12);f.setTextColor(Color.WHITE);f.setTextSize(17);body.addView(f);return f;
     }
     int icon(){return getApplicationInfo().icon;}
-    ImageView wolf(int size){
+    ImageView copyLogo(int size){
         ImageView v=new ImageView(this);v.setImageResource(icon());v.setScaleType(ImageView.ScaleType.FIT_CENTER);
-        ColorMatrix m=new ColorMatrix();m.setSaturation(0);v.setColorFilter(new ColorMatrixColorFilter(m));
         LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(dp(size),dp(size));p.gravity=Gravity.CENTER_HORIZONTAL;
         body.addView(v,p);return v;
     }
@@ -64,9 +63,9 @@ public class Main extends Activity {
         root=stack();root.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);root.setBackgroundColor(BLACK);
         root.setOnApplyWindowInsetsListener((v,in)->{v.setPadding(in.getSystemWindowInsetLeft(),in.getSystemWindowInsetTop(),in.getSystemWindowInsetRight(),in.getSystemWindowInsetBottom());return in;});
         setContentView(root);body=stack();root.addView(body,-1,-1);body.setGravity(Gravity.CENTER);
-        ImageView logo=wolf(184);logo.setAlpha(0f);logo.setScaleX(.72f);logo.setScaleY(.72f);
+        ImageView logo=copyLogo(184);logo.setAlpha(0f);logo.setScaleX(.72f);logo.setScaleY(.72f);
         logo.animate().alpha(1).scaleX(1).scaleY(1).setDuration(1050).start();
-        text("BT5AB   /   2027",26,SILVER).setGravity(Gravity.CENTER);
+        text("BT5 النسخ",26,SILVER).setGravity(Gravity.CENTER);
         text("A U T O    C O P Y",13,MUTED).setGravity(Gravity.CENTER);
         ui.postDelayed(()->{Radar r=Radar.instance;if(r!=null){id=r.id;platform=r.platform;}show(id.isEmpty()?0:1);},1450);
         ui.post(refresh);
@@ -90,8 +89,8 @@ public class Main extends Activity {
     void show(int n){
         page=n;live=null;signal=null;root.removeAllViews();scroll=new ScrollView(this);body=stack();pad(body,17);
         scroll.addView(body);root.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
-        wolf(n==0?108:60);
-        TextView header=text("BT5AB   /   AUTO COPY   2027",15,SILVER);header.setLetterSpacing(.09f);header.setGravity(Gravity.CENTER);
+        copyLogo(n==0?108:60);
+        TextView header=text("BT5 النسخ",15,SILVER);header.setGravity(Gravity.CENTER);
         message=text("",14,MUTED);message.setGravity(Gravity.CENTER);
         if(n==0||n==5)login(n==5);
         if(n==1)dashboard();
@@ -121,7 +120,7 @@ public class Main extends Activity {
     void warn(String s){message.setText(s);Toast.makeText(this,s,Toast.LENGTH_LONG).show();}
     void login(boolean admin){
         text(admin?"إدارة الأعضاء":"مرحباً بك",26,SILVER);
-        text("استخدم كلمة مرور خاصة بـ BT5AB. لا تدخل بيانات منصة التداول هنا.",15,MUTED);
+        text("استخدم كلمة مرور خاصة بتطبيق BT5 النسخ. لا تدخل بيانات منصة التداول هنا.",15,MUTED);
         EditText user=admin?null:field("رقم العضو",2,""),pass=field("كلمة المرور",129,"");
         for(String path:admin?new String[]{"admin-login"}:new String[]{"login","register"}){
             button(path.equals("register")?"طلب عضوية جديدة":"دخول",!path.equals("register"),()->{
