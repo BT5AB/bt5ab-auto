@@ -517,10 +517,41 @@ public class Main extends Activity {
             Toast.makeText(this,note,Toast.LENGTH_LONG).show();
         }
     }
+    int quoteGeneration;
+    void checkVisibleQuote(){
+        WebView target=web;
+        if(page!=2||target==null||failedPage||target.getProgress()!=100){
+            Toast.makeText(this,"افتح صفحة التداول وانتظر اكتمال التحميل",Toast.LENGTH_LONG).show();return;
+        }
+        final int generation=++quoteGeneration;
+        String url=target.getUrl();
+        if(url==null||!url.matches("https://(quotex|qxbroker)\\.com/[a-z]{2}/(demo-trade|trade)/?([?#].*)?")){
+            Toast.makeText(this,"افتح صفحة التداول على موقع Quotex أولاً",Toast.LENGTH_LONG).show();return;
+        }
+        try{
+            String code=Api.read(getAssets().open("visible-quote.js"));
+            target.evaluateJavascript(code,raw->{
+                if(generation!=quoteGeneration||web!=target||page!=2||isFinishing()||isDestroyed()||!url.equals(target.getUrl()))return;
+                String label="تعذرت قراءة زوج واحد وعائده بوضوح. أغلق النوافذ المتداخلة وأظهر اسم الزوج كاملاً على المنصة.";
+                try{
+                    JSONObject q=new JSONObject(raw);
+                    String pair=q.getString("pair");double pct=q.getDouble("pct");
+                    int min=prefs().getInt("min",85);
+                    if(pair.matches("[A-Z]{3}/[A-Z]{3}( OTC)?")&&pct>=0&&pct<=100){
+                        label=pair+"   •   "+pct+"%\n"+(pct>min?"أعلى من الحد الظاهر":"لا يتجاوز الحد المطلوب")+" ("+min+"%)"+
+                            "\nوقت القراءة "+local(Instant.now())+"\nهذه لقطة من الصفحة. لا تثبت نوع الحساب أو صلاحية العائد عند الدخول.";
+                    }
+                }catch(Exception ignore){}
+                new AlertDialog.Builder(this).setTitle("العائد المعروض • لا تنفيذ").setMessage(label)
+                    .setPositiveButton("إغلاق",null).show();
+            });
+        }catch(Exception e){Toast.makeText(this,"تعذر فحص العرض",Toast.LENGTH_LONG).show();}
+    }
     void platformMenu(){
         new AlertDialog.Builder(this).setTitle("Quotex • جلسة يدوية")
-            .setItems(new String[]{"تسجيل الدخول","فتح التجريبي","فتح الحقيقي","إعادة التحميل","حالة الربط والعضوية"},(dialog,n)->{
+            .setItems(new String[]{"تسجيل الدخول","فتح التجريبي","فتح الحقيقي","إعادة التحميل","حالة الربط والعضوية","قراءة الزوج والعائد الظاهرين محلياً"},(dialog,n)->{
                 if(web==null||page!=2)return;
+                if(n==5){checkVisibleQuote();return;}
                 if(n==4){show(4);return;}
                 if(n==3){web.reload();return;}
                 web.loadUrl("https://quotex.com/"+new String[]{"ar/sign-in/","en/demo-trade","en/trade"}[n]);
@@ -555,7 +586,7 @@ public class Main extends Activity {
                 }
                 public void onPageStarted(WebView v,String url,Bitmap icon){
                     if(v!=web)return;
-                    failedPage=false;browserNote("جارٍ تحميل المنصة…");
+                    quoteGeneration++;failedPage=false;browserNote("جارٍ تحميل المنصة…");
                 }
                 public void onReceivedHttpError(WebView v,WebResourceRequest req,WebResourceResponse response){
                     if(v!=web||!req.isForMainFrame())return;
