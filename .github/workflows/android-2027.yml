@@ -46,3 +46,8 @@ jobs:
             mobile2027/build/apk/*.apk
             mobile2027/build/apk/*.sha256
           if-no-files-found: error
+      - name: Install APK and verify Arabic login on Android 15
+        timeout-minutes: 8
+        run: |
+          sudo chown "$(id -un)" /dev/kvm
+          bash mobile2027/tests/device.sh
