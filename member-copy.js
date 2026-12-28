@@ -1,3 +1,4 @@
+import {installSignalFeed} from "./member-signals.js";
 import {randomBytes, scryptSync, timingSafeEqual, createHash} from "node:crypto";
 import {mkdirSync, readFileSync, writeFileSync, renameSync} from "node:fs";
 import {dirname} from "node:path";
@@ -285,6 +286,7 @@ export function mountMemberCopy(app,{service,mobile}){
    return result;
   });
  }
+ installSignalFeed(route,service);
  route("get","/me","member",(_q,_r,s)=>service.view(s.id));
  route("get","/alpaca-paper-session","member",(_q,_r,s)=>service.alpacaState(s.id));
  route("post","/alpaca-paper-start","member",(_q,_r,s)=>service.setAlpacaRunning(s.id,true));
