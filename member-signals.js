@@ -8,7 +8,9 @@ function config(value){
 }
 const minute=/Ativo *: *([A-Z]{3})\/([A-Z]{3}) *(\(OTC\)).{0,40}?Direction *: *(CALL|PUT)\b.{0,40}?Time *: *(\d\d:\d\d) *\(-3\).{0,100}?Timeframe *: *M1\b/u;
 const five=/^(?:🟥|🟩)? *([A-Z]{3})([A-Z]{3})(-OTC)? *🔥 *(\d\d:\d\d) *\[ *🇹🇷 *\] *⏳ *5 Minutes *⏩ *(Call UP|Put DOWN)\b/u;
-function parse(html,source,minutes,key,now){
+const alternate=new RegExp(five.source.replace("5 Minutes","1 Minute"),"u");
+function parse(html,source,slot,key,now){
+  const backup=slot==="1B",minutes=backup?1:slot;
   const seen=new Set(),signals=[];
   let high=0;
   for(const block of html.split('data-post="').slice(1)){
@@ -24,26 +26,28 @@ function parse(html,source,minutes,key,now){
     const line=block.match(/message_text js-message_text"[^>]*>(.*?)<\/div>/s)?.[1]
       ?.replace(/<[^>]+>|&nbsp;|\uFE0F/gu," ").replace(/\s+/gu," ").trim();
     if(!line||!Number.isFinite(published)||/\bResult\b/i.test(line))continue;
-    const one=minutes===1,m=(one?minute:five).exec(line);
-    if(!m)continue;
+    const one=slot===1,m=(one?minute:backup?alternate:five).exec(line);
+    if(!m||!m[3])continue; // Never substitute an OTC instrument for a regular market post.
     const [h,min]=m[one?5:4].split(":").map(Number);
     if(h>23||min>59||published>now+5000)throw Error("time");
     const offset=(one?-3:3)*3600000;
     let at=Math.floor((published+offset)/86400000)*86400000-offset+(h*60+min)*60000;
     if(at<published)at+=86400000;
     if(at<=published||at>published+600000)continue;
-    const id=createHmac("sha256",key).update(minutes+"/"+post[2]+"/"+published).digest("hex").slice(0,20);
+    const id=createHmac("sha256",key).update(slot+"/"+post[2]+"/"+published).digest("hex").slice(0,20);
     signals.push({id,pair:m[1]+m[2],otc:!!m[3],up:one?m[4]==="CALL":m[5]==="Call UP",published,at});
   }
   if(!high)throw Error("empty");
   signals.sort((a,b)=>b.published-a.published);
-  return {high,body:{version:1,minutes,checkedAt:now,signals:signals.filter((s,i)=>!i||s.at>now)}};
+  return {high,body:{version:1,minutes,...(backup?{variant:2}:{}),checkedAt:now,signals:signals.filter((s,i)=>!i||s.at>now)}};
 }
 export function createSignalFeed({env=process.env,clock=Date.now,request=fetch}={}){
   const key=randomBytes(32),state=new Map();
   async function load(minutes,slot){
     const source=config(env["BT5AB_FEED_M"+minutes]);
-    const res=await request("https://t.me/s/"+source.alias,{redirect:"error",cache:"no-store",
+    const address=new URL("https://t.me/s/"+source.alias);
+    if(slot.high)address.searchParams.set("v",String(clock()));
+    const res=await request(address.href,{redirect:"error",cache:"no-store",
       headers:{"Cache-Control":"no-cache, no-store"},signal:AbortSignal.timeout(4400)});
     if(res.status!==200)throw Error("offline");
     const html=await res.text();
@@ -54,7 +58,7 @@ export function createSignalFeed({env=process.env,clock=Date.now,request=fetch}=
     return result.body;
   }
   return async minutes=>{
-    if(minutes!==1&&minutes!==5)throw Error("duration");
+    if(minutes!==1&&minutes!==5&&minutes!=="1B")throw Error("duration");
     if(!state.has(minutes))state.set(minutes,{high:0});
     const slot=state.get(minutes);
     if(slot.pending)return slot.pending;
@@ -64,7 +68,7 @@ export function createSignalFeed({env=process.env,clock=Date.now,request=fetch}=
     }
     slot.value=null;
     slot.pending=load(minutes,slot).then(body=>(slot.value=body)).finally(()=>{
-      slot.pending=null;slot.until=clock()+1100;
+      slot.pending=null;slot.until=clock()+600;
     });
     return slot.pending;
   };
@@ -73,7 +77,8 @@ export function installSignalFeed(route,service,read=createSignalFeed()){
   const reject=status=>Object.assign(Error("تعذّر تحديث الإشارات"),{status});
   route("get","/signals","member",async(q,_res,s)=>{
     const minutes=q.query.minutes==="1"?1:q.query.minutes==="5"?5:0;
-    if(!minutes)throw reject(400);
+    const variant=q.query.variant;
+    if(!minutes||variant!==undefined&&(minutes!==1||variant!=="2"))throw reject(400);
     const check=()=>{
       const token=q.headers.cookie?.split(";").map(t=>t.trim()).find(t=>t.startsWith("bt5ab_member="))?.slice("bt5ab_member=".length);
       const current=service.authenticate(token);
@@ -81,12 +86,12 @@ export function installSignalFeed(route,service,read=createSignalFeed()){
     };
     check();
     let result;
-    try{result=await read(minutes);}catch{throw reject(503);}
+    try{result=await read(variant==="2"?"1B":minutes);}catch{throw reject(503);}
     check();
     return result;
   });
   // One read-only startup check per duration. Never log the source or the signals.
-  if(process.env.RENDER==="true")for(const m of [1,5])
+  if(process.env.RENDER==="true")for(const m of [1,5,"1B"])
     read(m).then(body=>console.log("Signal reader M"+m+(body.signals.length?" ready":" empty")),
                  ()=>console.warn("Signal reader M"+m+" unavailable"));
 }
