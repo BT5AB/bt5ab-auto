@@ -43,23 +43,53 @@ function parse(html,source,slot,key,now){
 }
 export function createSignalFeed({env=process.env,clock=Date.now,request=fetch}={}){
   const key=randomBytes(32),state=new Map();
-  async function load(minutes,slot){
-    const source=config(env["BT5AB_FEED_M"+minutes]);
-    const address=new URL("https://t.me/s/"+source.alias);
-    if(slot.high)address.searchParams.set("v",String(clock()));
+  async function snapshot(source,minutes,address,deadline){
     const res=await request(address.href,{redirect:"error",cache:"no-store",
-      headers:{"Cache-Control":"no-cache, no-store"},signal:AbortSignal.timeout(4400)});
+      headers:{"Cache-Control":"no-cache, no-store"},signal:deadline});
     if(res.status!==200)throw Error("offline");
     const html=await res.text();
     if(html.length>2000000)throw Error("size");
-    const result=parse(html,source,minutes,key,clock());
-    if(result.high<slot.high)throw Error("stale");
+    return parse(html,source,minutes,key,clock());
+  }
+  async function load(minutes,slot){
+    const source=config(env["BT5AB_FEED_M"+minutes]);
+    const address=new URL("https://t.me/s/"+source.alias);
+    const head=slot.high;
+    let result;
+    if(!head){
+      result=await snapshot(source,minutes,address,AbortSignal.timeout(4400));
+    }else{
+      // A fresh preview timestamp may still accompany an old list. Compare
+      // two overlapping views anchored to the last verified channel post.
+      // All members on this source share this single in-flight refresh.
+      const tail=new URL(address);
+      const turn=slot.turn;
+      slot.turn=(turn+1)%120;
+      if(turn%3===1)address.pathname+="/"+head;
+      else address.searchParams.set("before",String(head+20+turn));
+      tail.searchParams.set("after",String(head-1));
+      const stamp=String(clock());
+      address.searchParams.set("v",stamp);
+      tail.searchParams.set("v",stamp);
+      const deadline=AbortSignal.timeout(3200);
+      const pages=await Promise.allSettled([snapshot(source,minutes,address,deadline),
+                                           snapshot(source,minutes,tail,deadline)]);
+      const valid=pages.filter(r=>r.status==="fulfilled"&&r.value.high>=head).map(r=>r.value);
+      if(!valid.length)throw Error("stale");
+      if(valid.length===2){
+        for(const a of valid[0].body.signals)for(const b of valid[1].body.signals){
+          if(a.id===b.id&&(a.at!==b.at||a.pair!==b.pair||a.up!==b.up))throw Error("edit");
+        }
+      }
+      // Never concatenate stale and fresh trades or carry a deleted post.
+      result=valid.reduce((a,b)=>b.high>a.high?b:a);
+    }
     slot.high=result.high;
     return result.body;
   }
   return async minutes=>{
     if(minutes!==1&&minutes!==5&&minutes!=="1B")throw Error("duration");
-    if(!state.has(minutes))state.set(minutes,{high:0});
+    if(!state.has(minutes))state.set(minutes,{high:0,turn:0});
     const slot=state.get(minutes);
     if(slot.pending)return slot.pending;
     if(slot.until>clock()){
