@@ -46,12 +46,18 @@ export function createMemberCopy({file,adminKey="",adminPassword="",clock=Date.n
  const approved=id=>{const m=get(id);if(m.status!=="approved")throw err("بانتظار تفعيل الإدارة",403);return m;};
  const issue=(id,role)=>{const token=randomBytes(32).toString("hex");tokens.set(hash(token),{id,role,expires:clock()+86400000});return token;};
  function authenticate(token){const key=hash(token||"");const session=tokens.get(key);if(!session||session.expires<=clock()){tokens.delete(key);throw err("سجّل الدخول أولاً",401);}return session;}
- function register(id,password){
+ function register(id,password,displayName=""){
+  // Older clients register by ID alone. A name is display-only, never proof of identity.
+  if(typeof displayName!=="string"||displayName.length>160)throw err("اسم العضو غير صالح");
+  if(displayName!==""){
+   displayName=displayName.normalize("NFC").trim().replace(/ +/g," ");
+   if([...displayName].length>40||!/^\p{L}[\p{L}\p{M}\p{Nd} .'’_-]*$/u.test(displayName))throw err("اسم العضو غير صالح");
+  }
   if(typeof id!=="string"||!/^[0-9]{4,30}$/.test(id)||typeof password!=="string"||password.length<8||password.length>128)throw err("أدخل رقم حساب التداول وكلمة مرور خاصة من 8 أحرف على الأقل.");
   if(members[id])throw err("هذا الرقم مسجل مسبقاً. سجّل الدخول.",409);
   if(Object.keys(members).length>=2000)throw err("الحد الأقصى للأعضاء",503);
   const salt=randomBytes(16).toString("hex");
-  members[id]={id,status:"pending",salt,passwordHash:passwordHash(password,salt),createdAt:clock(),settings:memberDefaults(id),history:[],running:false,net:0,step:0,notice:"بانتظار موافقة الإدارة"};
+  members[id]={id,displayName,status:"pending",salt,passwordHash:passwordHash(password,salt),createdAt:clock(),settings:memberDefaults(id),history:[],running:false,net:0,step:0,notice:"بانتظار موافقة الإدارة"};
   save();return issue(id,"member");
  }
  function login(id,password){
@@ -65,7 +71,7 @@ export function createMemberCopy({file,adminKey="",adminPassword="",clock=Date.n
   if(typeof key!=="string"||key.length>128||!eq(key,configured))throw err("كلمة مرور الإدارة غير صحيحة",401);
   return issue("admin","admin");
  }
- function list(){return Object.values(members).map(({id,status,createdAt,running})=>({id,status,createdAt,running}));}
+ function list(){return Object.values(members).map(({id,displayName="",status,createdAt,running})=>({id,displayName,status,createdAt,running}));}
  function activate(id,status){
   if(!["approved","rejected","pending"].includes(status))throw err("حالة غير صحيحة");
   const m=get(id);m.status=status;
@@ -73,7 +79,7 @@ export function createMemberCopy({file,adminKey="",adminPassword="",clock=Date.n
   save();
  }
  const hasSavedSettings=m=>m.settingsSaved===true||(!matches(m.settings,presets())&&!matches(m.settings,memberDefaults(m.id)));
- function view(id){const m=get(id);return {id:m.id,status:m.status,settings:m.settings,settingsSaved:hasSavedSettings(m),history:m.history,running:m.running,net:m.net,step:m.step,notice:m.notice,sessionStart:m.sessionStart??null,radar:m.radar??{},execution:{available:Boolean(gateway?.enabled(m.settings.platform)),mode:m.mode||"paper",realHistory:m.realHistory||[],realNet:m.realNet||0,realBalance:m.realBalance??null}};}
+ function view(id){const m=get(id);return {id:m.id,displayName:m.displayName||"",status:m.status,settings:m.settings,settingsSaved:hasSavedSettings(m),history:m.history,running:m.running,net:m.net,step:m.step,notice:m.notice,sessionStart:m.sessionStart??null,radar:m.radar??{},execution:{available:Boolean(gateway?.enabled(m.settings.platform)),mode:m.mode||"paper",realHistory:m.realHistory||[],realNet:m.realNet||0,realBalance:m.realBalance??null}};}
  async function chart(id,symbol,refresh=false){
   const m=approved(id),s=m.settings;
   if(typeof symbol!=="string"||!s.pairs.includes(symbol))throw err("اختر زوجاً من إعداداتك المحفوظة أولاً.",400);
@@ -270,7 +276,7 @@ export function mountMemberCopy(app,{service,mobile}){
    res.json(await fn(req,res,session));
   }catch(e){res.status(e.status||500).json({error:e.status?e.message:"حدث خطأ في الخادم"});}
  });}
- route("post","/register",null,(req,res)=>{setCookie(req,res,service.register(req.body.id,req.body.password));return {ok:true};},true);
+ route("post","/register",null,(req,res)=>{setCookie(req,res,service.register(req.body.id,req.body.password,req.body.displayName));return {ok:true};},true);
  route("post","/login",null,(req,res)=>{setCookie(req,res,service.login(req.body.id,req.body.password));return {ok:true};},true);
  route("post","/admin-login",null,(req,res)=>{setCookie(req,res,service.adminLogin(req.body.password??req.body.key),"admin");return {ok:true};},true);
  route("post","/logout",null,(req,res)=>{service.logout(cookie(req));setCookie(req,res,"");return {ok:true};});

@@ -1,0 +1,26 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {mkdtempSync,rmSync} from "node:fs";
+import {tmpdir} from "node:os";
+import {join} from "node:path";
+import {createMemberCopy,mountMemberCopy} from "../member-copy.js";
+test("Registration names survive restart and are display-only",async t=>{
+ const dir=mkdtempSync(join(tmpdir(),"member-name-"));
+ t.after(()=>rmSync(dir,{recursive:true,force:true}));
+ const file=join(dir,"members.json"),s=createMemberCopy({file});
+ const routes={},app={get(){},post(path,fn){routes[path]=fn;}};
+ mountMemberCopy(app,{service:s});
+ const req={headers:{},get:()=>"",is:()=>true,body:{id:"1234",password:"example-pw",displayName:"  ليلى   حسن "}};
+ await routes["/api/members/register"](req,{set(){},json(result){assert.equal(result.ok,true);}});
+ assert.equal(s.view("1234").displayName,"ليلى حسن");
+ assert.equal(s.view("1234").status,"pending");
+ assert.throws(()=>s.register("1234","example-pw","New"),{status:409});
+ for(const name of ["A\u202Etest","A\nB","<html>","a".repeat(41),42])assert.throws(()=>s.register("2222","example-pw",name));
+ s.activate("1234","approved");
+ s.register("4567","example-pw");
+ const restored=createMemberCopy({file});
+ assert.equal(restored.list().find(m=>m.id==="1234").displayName,"ليلى حسن");
+ assert.equal(restored.view("4567").displayName,"");
+ assert.equal(restored.view("1234").status,"approved");
+ assert.equal(restored.authenticate(restored.login("4567","example-pw")).id,"4567");
+});
